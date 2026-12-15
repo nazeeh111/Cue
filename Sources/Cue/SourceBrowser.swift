@@ -51,7 +51,7 @@ struct SourcesView: View {
                 Text("\(desk.entries.count) of 8").font(.callout).foregroundStyle(Color.faint)
                 Spacer()
                 Toggle("Auto-refresh",isOn:$desk.sync).toggleStyle(.switch).controlSize(.small)
-                    .disabled(desk.isDemo).help("Check files every five seconds and GitHub every two minutes while active and visible.")
+                    .disabled(desk.isDemo).help("Check local files every five seconds. GitHub checks adapt to the number of public files. Pinned revisions stay fixed.")
             }.padding(.top,5)
             if desk.meeting.documents.isEmpty && desk.entries.isEmpty {
                 VStack(alignment:.leading,spacing:9) {

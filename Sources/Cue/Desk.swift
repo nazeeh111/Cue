@@ -41,7 +41,14 @@ enum SourceChoice: Equatable {
         case .history(let feed,_): "\(feed.repo) · commits"
         }
     }
-    func load() async throws -> CueCore.Document {
+    var schedule: RefreshSchedule {
+        switch self {
+        case .note: return .file
+        case .history(let feed,let key): return .git(fixed:!feed.ref.isEmpty,authenticated:key)
+        case .remote(let remote,let key): return .git(fixed:!remote.ref.isEmpty,authenticated:key)
+        }
+    }
+    func load(known: CueCore.Document?) async throws -> CueCore.Document {
         switch self {
         case .note(let url): return try NoteReader.load(url)
         case .history(let feed,let useKey):
@@ -51,7 +58,7 @@ enum SourceChoice: Equatable {
         case .remote(let source,let useKey):
             let key = useKey ? try Credential.github.read() : nil
             if useKey && key == nil { throw CueError.credentials }
-            return try await source.load(token:key)
+            return try await source.load(token:key,known:known)
         }
     }
 }
@@ -124,6 +131,8 @@ enum SourceChoice: Equatable {
     private var lastRanking: String?
     private var begin: Date?
     private var syncTick = 0
+    private var checkedAt = [String:Int]()
+    private var blockedPolls = Set<String>()
     private let capture = Capture()
     private let snapshot = WindowText()
     var updateWindows: () -> Void = {}
@@ -203,10 +212,12 @@ enum SourceChoice: Equatable {
         changed(from:before)
         syncTick += 1
         if sync && !isDemo && !meeting.paused && !meeting.hidden {
+            let publicCount = entries.filter { $0.schedule == .git(fixed:false,authenticated:false) }.count
             for entry in entries {
-                let interval: Int
-                switch entry { case .note: interval = 5; case .remote,.history: interval = 120 }
-                if syncTick % interval == 0 && refreshWork[entry.key] == nil { refresh(entry) }
+                guard !blockedPolls.contains(entry.key), refreshWork[entry.key] == nil,
+                      let interval = entry.schedule.interval(publicCount:publicCount),
+                      syncTick - (checkedAt[entry.key] ?? 0) >= interval else { continue }
+                refresh(entry)
             }
         }
     }
@@ -273,6 +284,8 @@ enum SourceChoice: Equatable {
         typedQuestion = ""
         entries.removeAll()
         sourceState.removeAll()
+        checkedAt.removeAll()
+        blockedPolls.removeAll()
         elapsed = 0
         modelRequests = 0
         lastRanking = nil
@@ -413,17 +426,26 @@ enum SourceChoice: Equatable {
         entries.append(choice)
         refresh(choice)
     }
+    func proofSources(_ reply: Reply) -> [SourceChoice] {
+        guard !isDemo else { return [] }
+        return entries.filter { item in
+            guard let document = meeting.documents[item.key] else { return false }
+            return reply.evidence.contains(where:{ document.citations.contains($0) })
+        }
+    }
     func refresh(_ choice: SourceChoice) {
         let key = choice.key
         guard !isDemo, !meeting.hidden, entries.contains(choice) else { return }
         refreshWork[key]?.cancel()
+        checkedAt[key] = syncTick
+        blockedPolls.remove(key)
         let id = UUID()
         tickets[key] = id
         sourceState[key] = "Checking…"
         refreshWork[key] = Task {
             defer { if tickets[key] == id { refreshWork[key] = nil } }
             do {
-                let doc = try await choice.load()
+                let doc = try await choice.load(known:meeting.documents[key])
                 guard !Task.isCancelled, tickets[key] == id else { return }
                 let before = meeting.generation
                 let applied = meeting.replace(doc)
@@ -442,7 +464,9 @@ enum SourceChoice: Equatable {
                     clearHold()
                     cancelRank()
                 }
-                sourceState[key] = "Excluded · " + CueError.message(error)
+                let stop = RefreshSchedule.pauseAfter(error)
+                if stop { blockedPolls.insert(key) }
+                sourceState[key] = "Excluded · " + CueError.message(error) + (stop ? " Use Refresh to retry." : "")
                 updateWindows()
             }
         }
@@ -455,6 +479,8 @@ enum SourceChoice: Equatable {
     func remove(_ key: String) {
         tickets[key] = nil
         refreshWork.removeValue(forKey:key)?.cancel()
+        checkedAt[key] = nil
+        blockedPolls.remove(key)
         entries.removeAll { $0.key == key }
         sourceState[key] = nil
         meeting.forget(key)

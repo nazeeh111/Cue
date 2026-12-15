@@ -203,7 +203,8 @@ public struct GitHubSource: Sendable, Equatable {
         self.file = file
         self.ref = ref
     }
-    public func load(token: String? = nil, fetch: (URLRequest) async throws -> Data = Transport.read) async throws -> Document {
+    public func load(token: String? = nil, known: Document? = nil,
+                     fetch: (URLRequest) async throws -> Data = Transport.read) async throws -> Document {
         struct Change: Decodable {
             struct Commit: Decodable {
                 struct Author: Decodable { let date: Date }
@@ -252,6 +253,10 @@ public struct GitHubSource: Sendable, Equatable {
         try Task.checkCancellation()
         guard change.sha.range(of:#"^[a-f0-9]{40}$"#,options:.regularExpression) != nil,
               ref.isEmpty || change.sha == ref.lowercased() else { throw CueError.invalidResponse }
+        // Metadata access is rechecked even when an unchanged, already
+        // filtered file can be reused from this meeting's memory.
+        if let known, known.key == key, known.origin == .github, known.revision == change.sha,
+           known.date == change.commit.committer.date { return known }
         let data = try await fetch(request("contents/\(file)",[.init(name:"ref",value:change.sha)]))
         let record = try decoder.decode(Content.self,from:data)
         guard record.size <= 262_144 else { throw CueError.tooLarge }

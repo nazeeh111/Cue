@@ -181,7 +181,8 @@ import Speech
     }
 
     static func receive(_ files: [String]) async throws {
-        guard files.count == 3 else { throw Failure.missingInput }
+        // Accept either a movie and an image or four independent received frames.
+        guard files.count == 3 || files.count == 5 else { throw Failure.missingInput }
         let urls = files.map { URL(fileURLWithPath:$0) }
         let rows = try await Receiver.inspect(control:urls[0],received:Array(urls.dropFirst()))
         for (i,frame) in rows.enumerated() {

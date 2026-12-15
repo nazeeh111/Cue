@@ -172,7 +172,18 @@ struct AnswerEvidence: View {
         }
         VStack(alignment:.leading,spacing:12) {
             if !reply.evidence.isEmpty {
-                SmallLabel(reply.kind == .clarify && reply.evidence.count > 1 ? "What disagrees" : "What supports this")
+                HStack(spacing:8) {
+                    SmallLabel(reply.kind == .clarify && reply.evidence.count > 1 ? "What disagrees" : "What supports this")
+                    Spacer()
+                    let selected = desk.proofSources(reply)
+                    if !selected.isEmpty {
+                        let busy = selected.contains { desk.sourceState[$0.key] == "Checking…" }
+                        Button { for item in selected { desk.refresh(item) } } label: {
+                            Label(busy ? "Checking" : "Refresh",systemImage:"arrow.clockwise")
+                        }.buttonStyle(.link).font(.caption).disabled(busy)
+                            .help("Recheck the selected files behind this answer")
+                    }
+                }
             }
             if !compact && reply.evidence.count == 2 {
                 HStack(alignment:.top,spacing:12) {
