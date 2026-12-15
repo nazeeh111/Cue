@@ -219,7 +219,7 @@ final class Lane: @unchecked Sendable {
         }
     }
     func startStreaming(_ token: String) throws {
-        var request = URLRequest(url:URL(string:"wss://api.deepgram.com/v1/listen?model=nova-3&language=en-US&encoding=linear16&sample_rate=16000&channels=1&diarize=true&punctuate=true&interim_results=true&endpointing=400")!)
+        var request = URLRequest(url:StreamingTurns.endpoint(for:origin))
         request.setValue("Token \(token)",forHTTPHeaderField:"Authorization")
         let session = Transport.ephemeral()
         self.session = session
@@ -227,9 +227,9 @@ final class Lane: @unchecked Sendable {
         task.maximumMessageSize = 262144
         socket = task
         task.resume()
-        let decoder = DeepgramDecoder(origin)
         let converter = AudioConverter(to:AudioConverter.networkFormat)
-        listener = Task { [report] in
+        listener = Task { [report,origin] in
+            var decoder = StreamingTurns(origin)
             do {
                 while !Task.isCancelled {
                     let msg = try await task.receive()
@@ -262,7 +262,7 @@ final class Lane: @unchecked Sendable {
             } catch { if !Task.isCancelled { report(.failure(error)) } }
         }
     }
-    #if CUE_SPEECH_TRIAL
+    #if CUE_SPEECH_TRIAL || DEBUG
     // A finite on-disk synthetic feed can flush the analyzer after the last frame.
     // Live Pause still cancels immediately, without draining buffered speech.
     func finishTrial() async throws {

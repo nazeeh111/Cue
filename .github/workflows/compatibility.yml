@@ -37,14 +37,20 @@ jobs:
           ./scripts/package.sh
           codesign --verify --strict --verbose=2 .artifacts/latest/Cue.app
           (cd .artifacts/latest && shasum -a 256 -c *.sha256)
-      - name: Synthetic desktop and focus
+      - name: Launch the extracted release and check focus
+        env:
+          CUE_APP: .artifacts/latest/Cue.app/Contents/MacOS/Cue
         run: python3 scripts/window-check.py
       - name: Inspect received window and movie
         id: receiver
+        env:
+          CUE_APP: .artifacts/latest/Cue.app/Contents/MacOS/Cue
         continue-on-error: true
         run: python3 scripts/window-check.py --share-probe
       - name: Inspect the Presentation window through a synthetic source
         id: presentation
+        env:
+          CUE_APP: .artifacts/latest/Cue.app/Contents/MacOS/Cue
         continue-on-error: true
         run: python3 scripts/window-check.py --through-presenter
       - name: Verify public revision pair

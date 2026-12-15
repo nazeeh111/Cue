@@ -39,7 +39,7 @@ final class FloatingCard: NSPanel {
     }
 }
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     let desk = Desk()
     var window: NSWindow!
     private var overlay: FloatingCard!
@@ -52,12 +52,20 @@ final class FloatingCard: NSPanel {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         checkMode = CommandLine.arguments.contains("--self-check")
-        let frame = NSRect(x:0,y:0,width:968,height:716)
+        #if DEBUG
+        if Bundle.main.bundleIdentifier == "io.github.nazeeh111.Cue.WindowLab" { checkMode = true }
+        #endif
+        let area = NSScreen.main?.visibleFrame.size ?? NSSize(width:1120,height:820)
+        let frame = NSRect(x:0,y:0,width:min(1060,max(832,area.width-48)),height:min(738,max(620,area.height-36)))
         let root = NSHostingView(rootView:RootView(desk:desk))
         root.frame = frame
-        window = NSWindow(contentRect:frame,styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
+        window = NSWindow(contentRect:frame,styleMask:[.titled,.closable,.resizable,.miniaturizable,.fullSizeContentView],backing:.buffered,defer:false)
         window.title = "Cue"
-        window.contentMinSize = NSSize(width:792,height:594)
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+        window.delegate = self
+        window.contentMinSize = NSSize(width:832,height:620)
         window.contentView = root
         window.isReleasedWhenClosed = false
         window.isRestorable = false
@@ -69,6 +77,12 @@ final class FloatingCard: NSPanel {
         placeCard()
         desk.updateWindows = { [weak self] in self?.refresh() }
         desk.showSetup = { [weak self] in self?.openDesk() }
+        desk.collapse = { [weak self] in
+            guard let self, !desk.locked, !desk.meeting.hidden, desk.meeting.visible != nil else { return }
+            window.orderOut(nil)
+            desk.hoverCard(false)
+            refresh()
+        }
         desk.hideAll = { [weak self] in
             guard let self else { return }
             hiddenSetup = window.isVisible
@@ -79,7 +93,7 @@ final class FloatingCard: NSPanel {
         desk.showProof = { [weak self] in
             guard let self, desk.meeting.visible != nil else { return }
             desk.proof.toggle()
-            desk.meeting.hold(desk.proof)
+            desk.updateHold()
             refresh()
         }
         makeMenus()
@@ -105,6 +119,12 @@ final class FloatingCard: NSPanel {
         openDesk()
         refresh()
     }
+    func windowDidBecomeKey(_ notification: Notification) { refresh() }
+    func windowDidResignKey(_ notification: Notification) {
+        Task { @MainActor [weak self] in self?.refresh() }
+    }
+    func windowDidMiniaturize(_ notification: Notification) { refresh() }
+    func windowDidDeminiaturize(_ notification: Notification) { refresh() }
     func applicationShouldHandleReopen(_ sender: NSApplication,hasVisibleWindows flag: Bool) -> Bool {
         if !desk.meeting.hidden && !desk.locked { openDesk() }
         return !desk.locked
@@ -132,7 +152,10 @@ final class FloatingCard: NSPanel {
         if desk.locked { item?.button?.title = desk.running ? (desk.consent.engine == .deepgram ? " Locked • Streaming" : " Locked • Listening") : " Cue locked" }
         if desk.probing && !desk.locked { item?.button?.title = desk.practicing ? " Test slide" : " Checking" }
         item?.button?.toolTip = desk.status
-        guard !desk.locked, desk.meeting.visible != nil else {
+        // Keep a single reading surface when the full meeting view is active.
+        let inline = window.isVisible && !window.isMiniaturized && (window.isKeyWindow || window.attachedSheet != nil)
+            && desk.page == .meeting && !desk.proof && !checkMode
+        guard !inline, !desk.locked, desk.meeting.visible != nil else {
             overlay.orderOut(nil)
             evidence.orderOut(nil)
             return
@@ -152,8 +175,12 @@ final class FloatingCard: NSPanel {
     @objc func openDesk() {
         guard !desk.locked else { return }
         if desk.meeting.hidden { desk.toggleHidden() }
+        desk.proof = false
+        desk.hoverCard(false)
+        desk.updateHold()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
+        refresh()
     }
     private func makeMenus() {
         let main = NSMenu()
@@ -236,20 +263,61 @@ final class FloatingCard: NSPanel {
     // It never requests mic, screen, credentials, model access or a network.
     private func selfCheck() async {
         let folder = CommandLine.arguments.contains("--through-presenter") ? ".work/ui/relay" : ".work/ui"
-        let output = URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent(folder)
-        func snapshot(_ target: NSWindow, _ name: String) throws {
+        var output = URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent(folder)
+        #if DEBUG
+        if Bundle.main.bundleIdentifier == "io.github.nazeeh111.Cue.WindowLab" {
+            output = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("views")
+        }
+        #endif
+        @discardableResult func snapshot(_ target: NSWindow, _ name: String) throws -> UInt64 {
             guard let view = target.contentView else { throw CueError.invalid }
             view.layoutSubtreeIfNeeded()
             view.displayIfNeeded()
             guard let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { throw CueError.invalid }
             view.cacheDisplay(in:view.bounds,to:rep)
+            let drawn = DispatchTime.now().uptimeNanoseconds
             guard let bytes = rep.representation(using:.png,properties:[:]) else { throw CueError.invalid }
             try bytes.write(to:output.appendingPathComponent(name+".png"))
+            return drawn
         }
         do {
             try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
             try await Task.sleep(for:.milliseconds(350))
             try snapshot(window,"setup")
+            #if DEBUG
+            if Bundle.main.bundleIdentifier == "io.github.nazeeh111.Cue.WindowLab" || CommandLine.arguments.contains("--all-views") {
+                let size = window.contentView?.frame.size ?? NSSize(width:1060,height:738)
+                for theme: NSAppearance.Name in [.aqua,.darkAqua] {
+                    window.appearance = NSAppearance(named:theme)
+                    let label = theme == .aqua ? "light" : "dark"
+                    for item in [(size,"standard"),(NSSize(width:832,height:620),"compact")] {
+                        window.setContentSize(item.0)
+                        try await Task.sleep(for:.milliseconds(300))
+                        try snapshot(window,"\(label)-\(item.1)")
+                    }
+                }
+                window.setContentSize(size)
+                for page in Page.allCases where page != .meeting {
+                    desk.page = page
+                    try await Task.sleep(for:.milliseconds(240))
+                    try snapshot(window,page.rawValue.replacingOccurrences(of:" ",with:"-"))
+                }
+                desk.draft = .example()
+                desk.page = .profile
+                try await Task.sleep(for:.milliseconds(300))
+                try snapshot(window,"example")
+                desk.draft = Profile()
+                desk.page = .meeting
+                let consent = NSWindow(contentRect:NSMakeRect(0,0,500,570),styleMask:[.borderless],backing:.buffered,defer:false)
+                consent.isRestorable = false
+                consent.isReleasedWhenClosed = false
+                consent.contentView = NSHostingView(rootView:AudioSetup(desk:desk,starting:true,close:{}))
+                consent.orderFrontRegardless()
+                try await Task.sleep(for:.milliseconds(300))
+                try snapshot(consent,"consent")
+                consent.orderOut(nil)
+            }
+            #endif
             let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
             desk.rehearse()
             let frame = overlay.frame
@@ -292,9 +360,25 @@ final class FloatingCard: NSPanel {
             guard desk.windowCheck.practiceVisible else { throw CueError.invalid }
             action(8)
             guard desk.locked, !desk.probing, !desk.windowCheck.practiceVisible else { throw CueError.blocked }
+            #if DEBUG
+            if Bundle.main.bundleIdentifier == "io.github.nazeeh111.Cue.WindowLab" {
+                desk.endLock()
+                try await AudioRehearsal.run(desk:desk,folder:output) { name in
+                    guard self.overlay.isVisible, !self.overlay.isKeyWindow else { throw CueError.invalid }
+                    return try snapshot(self.overlay,name)
+                }
+                try Data("Completed".utf8).write(to:output.appendingPathComponent("result.txt"),options:.atomic)
+            }
+            #endif
             print("PASS · launch, focus, fixed panel, proof, correction, hide through conflict, restore, dismiss, pause, clear, practice slide lock")
             exit(EXIT_SUCCESS)
         } catch {
+            #if DEBUG
+            if Bundle.main.bundleIdentifier == "io.github.nazeeh111.Cue.WindowLab" {
+                let status = "Failed · " + CueError.message(error)
+                try? Data(status.utf8).write(to:output.appendingPathComponent("result.txt"),options:.atomic)
+            }
+            #endif
             print("FAIL · \(error.localizedDescription)")
             exit(EXIT_FAILURE)
         }

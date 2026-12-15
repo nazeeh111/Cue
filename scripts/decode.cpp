@@ -64,6 +64,17 @@ int main(int argc, char **argv) {
         while (in.read(reinterpret_cast<char*>(&s),sizeof(s))) pcm.push_back(s / 32768.f);
         if (pcm.size() < 8800 || pcm.size() > 16000*60) return 6;
         pcm.resize(pcm.size()+12800,0.f);
+        // Whisper accepts less than 30 seconds. The endurance fixture always
+        // has several seconds of silence at its end. Never remove a sample
+        // containing speech or noise to make a window fit.
+        constexpr size_t batchLimit = 29 * 16000;
+        if (!live && pcm.size() > batchLimit) {
+            if (!std::all_of(pcm.begin()+batchLimit,pcm.end(),[](float x){ return x == 0.f; })) {
+                std::cerr << "Batch window needs a shorter nonsilent input" << std::endl;
+                return 9;
+            }
+            pcm.resize(batchLimit);
+        }
         const auto start = Clock::now();
         std::string transcript;
         int updates = 0;

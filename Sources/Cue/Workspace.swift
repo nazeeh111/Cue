@@ -68,25 +68,29 @@ struct ToneSection<Content: View>: View {
     @ViewBuilder var content: () -> Content
     var body: some View {
         VStack(alignment:.leading,spacing:8) {
-            Text(title).font(.system(size:15,weight:.semibold))
+            Text(title).font(.system(size:16,weight:.semibold))
             if !explanation.isEmpty {
-                Text(explanation).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                Text(explanation).font(.system(size:13)).foregroundStyle(Color.faint).fixedSize(horizontal:false,vertical:true)
             }
             VStack(alignment:.leading,spacing:12) { content() }
                 .frame(maxWidth:.infinity,alignment:.leading)
-                .padding(16).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:12))
+                .padding(16).cueSurface()
         }
     }
 }
 
 struct EditProfile: View {
     @ObservedObject var desk: Desk
+    var compact = false
     @State private var tab = 0
     @State private var question = "Tell me about yourself"
     @State private var deleteID: UUID?
     @State private var confirmNew = false
     @State private var preview: Reply?
-    @State private var dirty = false
+    private var dirty: Bool {
+        get { desk.draftChanged }
+        nonmutating set { desk.draftChanged = newValue }
+    }
     @State private var destination: Profile?
     @State private var remember = false
     @State private var loaded = false
@@ -97,21 +101,36 @@ struct EditProfile: View {
         Binding(get:{ desk.draft },set:{ desk.draft = $0; dirty = true; preview = nil; desk.profileMessage = "" })
     }
     var body: some View {
-        VStack(alignment:.leading,spacing:16) {
-            HStack {
-                Menu {
-                    Button("New workspace") { switchTo(Profile()) }
-                    Button("Try an example") { switchTo(.example()) }
-                    ForEach(desk.library.profiles) { item in
-                        Button(item.workspace) { switchTo(item) }
-                    }
-                } label: {
-                    Label(desk.draft.workspace.isEmpty ? "Workspace" : desk.draft.workspace,systemImage:"square.stack")
-                }.fixedSize()
-                if desk.identity?.id == desk.draft.id { Text("Active").foregroundStyle(.secondary) }
+        VStack(alignment:.leading,spacing:18) {
+            HStack(spacing:10) {
+                Monogram(name:desk.draft.name,size:39)
+                VStack(alignment:.leading,spacing:3) {
+                    Menu {
+                        Button("New workspace") { switchTo(Profile()) }
+                        Button("Try an example") { switchTo(.example()) }
+                        if !desk.library.profiles.isEmpty { Divider() }
+                        ForEach(desk.library.profiles) { item in
+                            Button(item.workspace) { switchTo(item) }
+                        }
+                    } label: {
+                        HStack(spacing:7) {
+                            Text(desk.draft.workspace.isEmpty ? "Workspace" : desk.draft.workspace).font(.system(size:16,weight:.semibold))
+                                .lineLimit(1).truncationMode(.middle)
+                            Image(systemName:"chevron.down").font(.caption)
+                        }
+                    }.menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize(horizontal:false,vertical:true)
+                        .disabled(!desk.canChangeProfile)
+                    Text(dirty ? "Unsaved edits" : desk.identity?.id == desk.draft.id ? "Active workspace" : "Profile draft")
+                        .font(.system(size:12)).foregroundStyle(Color.faint)
+                }.frame(maxWidth:220,alignment:.leading)
                 Spacer()
-                if desk.library.profiles.contains(where:{ $0.id == desk.draft.id }) {
-                    Button("Delete saved profile",role:.destructive) { deleteID = desk.draft.id }.controlSize(.small)
+                if desk.canChangeProfile {
+                    if desk.library.profiles.contains(where:{ $0.id == desk.draft.id }) {
+                        Button("Delete saved profile",role:.destructive) { deleteID = desk.draft.id }.buttonStyle(CueButton(.flat))
+                    } else if desk.draft.points.isEmpty && desk.draft.introduction.isEmpty && desk.identity == nil {
+                        Button("Try a fictional example") { switchTo(.example()) }.buttonStyle(CueButton(.line))
+                    }
+                    Button { switchTo(Profile()) } label: { Label("New",systemImage:"plus") }.buttonStyle(CueButton(.line))
                 }
             }
             .confirmationDialog("Delete this saved workspace from this Mac?",isPresented:Binding(get:{ deleteID != nil },set:{ if !$0 { deleteID = nil } })) {
@@ -123,66 +142,105 @@ struct EditProfile: View {
             .confirmationDialog("Discard unsaved profile edits?",isPresented:$confirmNew) {
                 Button("Discard edits",role:.destructive) { if let destination { load(destination) } }
             }
-            if desk.canChangeProfile && desk.draft.introduction.isEmpty && desk.draft.points.isEmpty &&
-                desk.draft.facts.isEmpty && desk.identity == nil {
-                HStack {
-                    Text("Want to see how a profile works?").foregroundStyle(.secondary)
-                    Button("Try a fictional example") { switchTo(.example()) }.buttonStyle(.link)
-                }
-            }
             if !desk.canChangeProfile {
-                Text("Clear the current session before changing personal context. This keeps workspaces separate.").foregroundStyle(.secondary)
+                Label("Clear the current session to edit or switch workspaces.",systemImage:"lock")
+                    .font(.callout).foregroundStyle(Color.amberInk)
             }
             Picker("Profile section",selection:$tab) {
                 Text("About me").tag(0)
                 Text("My work").tag(1)
                 Text("Answers").tag(2)
                 Text("Boundaries").tag(3)
-            }.pickerStyle(.segmented).labelsHidden()
-            Group {
-                switch tab {
-                case 0: about
-                case 1: work
-                case 2: approved
-                default: boundaries
-                }
-            }
-            .disabled(!desk.canChangeProfile)
-            Divider()
-            HStack {
-                Toggle("Remember on this Mac",isOn:$remember)
-                Spacer()
-                if desk.identity != nil {
-                    Button("Detach") { desk.activate(nil); load(Profile()) }
-                }
-                Button(remember ? "Save and use" : "Use for now") {
-                    desk.storeProfile(desk.draft,remember:remember)
-                    if desk.identity?.id == desk.draft.id && desk.profileMessage.hasPrefix(remember ? "Saved" : "In memory") {
-                        dirty = false
-                    }
-                }.buttonStyle(.borderedProminent).controlSize(.large)
-            }.disabled(!desk.canChangeProfile)
-            if !desk.profileMessage.isEmpty { Text(desk.profileMessage).font(.callout).foregroundStyle(.secondary) }
-            Text(remember ? "Encrypted locally with a key in Keychain. Personal passages stay out of provider ranking." :
-                    "This edit stays in memory. Previously saved copies are unchanged.").font(.caption).foregroundStyle(.secondary)
-            ToneSection(title:"Try an answer",explanation:"Preview this draft privately without starting a call.") {
-                HStack {
-                    TextField("Ask a question",text:$question).onSubmit { test() }
-                    Button("Preview") { test() }
-                }
-                if let preview {
-                    Text(preview.words).font(.system(size:18,weight:.medium,design:.serif)).fixedSize(horizontal:false,vertical:true)
-                    ForEach(preview.evidence) { EvidenceRow(citation:$0) }
+            }.pickerStyle(.segmented).labelsHidden().controlSize(.large)
+            if compact {
+                editor
+                previewColumn
+            } else {
+                HStack(alignment:.top,spacing:19) {
+                    editor.frame(maxWidth:.infinity,alignment:.leading)
+                    previewColumn.frame(width:254)
                 }
             }
         }
         .textFieldStyle(.roundedBorder)
         .onChange(of:desk.draft) { _,_ in workReview = [] }
         .onAppear {
-            if !loaded { remember = desk.library.profiles.contains(where:{ $0.id == desk.draft.id }); loaded = true }
+            if !loaded {
+                remember = desk.library.profiles.contains(where:{ $0.id == desk.draft.id })
+                if desk.draft.workspace == "Example · Orchard" { preview = desk.draft.preview(question) }
+                loaded = true
+            }
         }
     }
-
+    @ViewBuilder private var editor: some View {
+        VStack(alignment:.leading,spacing:16) {
+            switch tab {
+            case 0: about
+            case 1: work
+            case 2: approved
+            default: boundaries
+            }
+        }.disabled(!desk.canChangeProfile)
+    }
+    private var previewColumn: some View {
+        VStack(alignment:.leading,spacing:13) {
+            VStack(alignment:.leading,spacing:13) {
+                HStack(spacing:7) {
+                    CueMark().frame(width:17,height:17).foregroundStyle(Color.sea)
+                    SmallLabel("Try an answer",.sea)
+                }
+                Text(preview?.words ?? "How would you introduce yourself?")
+                    .font(.system(size:19,weight:.medium,design:.serif)).lineSpacing(2)
+                    .frame(maxWidth:.infinity,minHeight:58,alignment:.leading)
+                    .fixedSize(horizontal:false,vertical:true)
+                if let proof = preview?.evidence.first {
+                    Text(proof.origin == .profile ? proof.label : proof.location).font(.caption).lineLimit(2)
+                        .foregroundStyle(Color.sea).help(proof.location)
+                } else {
+                    Text(preview == nil ? "Preview privately from this draft." : "Needs confirmation")
+                        .font(.caption).foregroundStyle(.white.opacity(0.78))
+                }
+            }.padding(16).frame(maxWidth:.infinity,alignment:.leading).velvet(art:0.48,strength:0.28,radius:14)
+            TextField("Ask about yourself",text:$question,axis:.vertical)
+                .controlSize(.large).lineLimit(1...3).onSubmit { test() }
+            HStack {
+                Menu {
+                    Button("Introduction") { askPreview("Tell me about yourself") }
+                    Button("Role") { askPreview("What is your role?") }
+                    Button("Current focus") { askPreview("What are you working on?") }
+                    Button("Tools") { askPreview("Which tools do you use?") }
+                    ForEach(desk.draft.points.filter(\.enabled).prefix(12)) { item in
+                        Button(String(item.question.prefix(46))) { askPreview(String(item.question.split(separator:"|").first ?? "")) }
+                    }
+                } label: { Text("Questions") }
+                    .menuStyle(.borderlessButton).fixedSize()
+                Spacer()
+                Button("Preview") { test() }.buttonStyle(CueButton(.line)).disabled(question.isEmpty)
+            }
+            Divider().padding(.vertical,3)
+            VStack(alignment:.leading,spacing:11) {
+                Toggle("Remember on this Mac",isOn:$remember).toggleStyle(.checkbox)
+                Text(remember ? "Encrypted on this Mac with a key in Keychain." :
+                        "In memory only. Earlier saved copies stay unchanged.")
+                    .font(.system(size:12)).foregroundStyle(Color.faint).fixedSize(horizontal:false,vertical:true)
+                HStack {
+                    Button(remember ? "Save and use" : "Use for now") {
+                        desk.storeProfile(desk.draft,remember:remember)
+                        if desk.identity?.id == desk.draft.id && desk.profileMessage.hasPrefix(remember ? "Saved" : "In memory") {
+                            dirty = false
+                        }
+                    }.buttonStyle(CueButton(.main,height:38))
+                    if desk.identity != nil {
+                        Button("Detach") { desk.activate(nil); load(Profile()) }.buttonStyle(CueButton(.flat,padding:8))
+                    }
+                }
+            }.disabled(!desk.canChangeProfile)
+            if !desk.profileMessage.isEmpty {
+                Text(desk.profileMessage).font(.callout).foregroundStyle(Color.faint).fixedSize(horizontal:false,vertical:true)
+            }
+        }
+    }
+    private func askPreview(_ q: String) { question = q; test() }
     private var about: some View {
         VStack(alignment:.leading,spacing:16) {
             ToneSection(title:"Your meeting identity",explanation:"Use a different workspace for each role or client.") {
@@ -194,7 +252,7 @@ struct EditProfile: View {
                 field("Introduction",prompt:"What you would say when someone asks about you",text:draft.introduction,multiline:true)
                 field("Current focus",prompt:"What you are working toward",text:draft.focus,multiline:true)
             }
-            HStack {
+            VStack(alignment:.leading,spacing:10) {
                 Picker("Reply length",selection:draft.length) {
                     ForEach(DetailLevel.allCases,id:\.self) { Text($0.rawValue).tag($0) }
                 }
@@ -209,7 +267,7 @@ struct EditProfile: View {
             field("GitHub handle",prompt:"Optional handle for commit credit",text:draft.handle)
             TextEditor(text:draft.facts).font(.body).frame(minHeight:148)
                 .padding(8).background(Color.paper,in:RoundedRectangle(cornerRadius:8))
-            Text("Example  ·  I designed the search index.").font(.callout).foregroundStyle(.secondary)
+            Text("Try “I designed the search index” or “I use Swift and SQL”.").font(.callout).foregroundStyle(.secondary)
             HStack {
                 Button("Import text or résumé…") { importLocal() }
                 Spacer()
@@ -242,13 +300,13 @@ struct EditProfile: View {
     }
     private var approved: some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("Use a question you expect and an answer you would actually say. Separate alternative questions with a vertical bar. Release status always goes through evidence checks.")
+            Text("Write one answer in your voice. Use | between question variants. Release claims still require evidence.")
                 .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
             HStack {
                 Button("Add a question") { draft.wrappedValue.points.insert(TalkingPoint(),at:0) }
                 Button("Import questions…") { importQuestions() }
                 Spacer()
-                Text("\(desk.draft.points.filter(\.enabled).count) enabled · \(desk.draft.points.count) of 100")
+                Text("\(desk.draft.points.filter(\.enabled).count) enabled")
                     .font(.callout).foregroundStyle(.secondary)
             }.disabled(desk.draft.points.count >= 100)
             DisclosureGroup("Import format") {
@@ -274,7 +332,7 @@ struct EditProfile: View {
                     field("When they ask",prompt:"How do you handle ambiguity?",text:point.question)
                     field("My answer · up to 178 characters",prompt:"I start by…",text:point.response,multiline:true)
                     field("Short version · optional",prompt:"One line in your voice",text:point.short)
-                }.padding(16).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:12))
+                }.padding(16).cueSurface()
             }
         }
 

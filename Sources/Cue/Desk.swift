@@ -57,7 +57,9 @@ enum SourceChoice: Equatable {
 }
 
 @MainActor final class Desk: ObservableObject {
-    @Published var page: Page = .meeting
+    @Published var page: Page = .meeting {
+        didSet { if page != oldValue { hoverCard(false); updateWindows() } }
+    }
     @Published var meeting = Meeting()
     @Published var consent = Consent()
     @Published var locked = false
@@ -78,11 +80,14 @@ enum SourceChoice: Equatable {
     @Published var hasSpeech = false
     @Published var installing = false
     @Published var proof = false
+    @Published var pin = false
+    private var overCard = false
     @Published var demoStep: Int?
     @Published var elapsed = 0
     @Published var name = "Nazeeh"
     @Published var identity: Profile?
     @Published var draft = Profile()
+    @Published var draftChanged = false
     @Published var library = ProfileBook()
     @Published var profileMessage = ""
     func snapshotCancelled() { snapshot.cancel(); allowSnapshot = false; speech.stopSpeaking(at:.immediate) }
@@ -123,6 +128,7 @@ enum SourceChoice: Equatable {
     private let snapshot = WindowText()
     var updateWindows: () -> Void = {}
     var showSetup: () -> Void = {}
+    var collapse: () -> Void = {}
     var showProof: () -> Void = {}
     var hideAll: () -> Void = {}
     var isDemo: Bool { demoStep != nil }
@@ -206,12 +212,14 @@ enum SourceChoice: Equatable {
     }
     func changed(from old: UInt64) {
         guard old != meeting.generation else { return }
-        if meeting.reply == nil { proof = false }
+        if meeting.reply == nil { clearHold() }
         cancelRank()
         updateWindows()
         if !isDemo && meeting.pending == nil { rank() }
     }
     func stop(with reason: String = "Capture paused. Confirm consent to start again.") {
+        let wasSample = isDemo
+        clearHold()
         stopFeed()
         sync = false
         verifyTicket = nil
@@ -246,7 +254,8 @@ enum SourceChoice: Equatable {
         }
         meeting.pause()
         proof = false
-        message = reason
+        message = wasSample ? "" : reason
+        if wasSample { meeting.resume() }
         updateWindows()
     }
     func erase() {
@@ -256,6 +265,7 @@ enum SourceChoice: Equatable {
         let active = identity?.id
         identity = library.profiles.first(where:{ $0.id == active })
         draft = identity ?? Profile()
+        draftChanged = false
         name = identity?.name ?? "Nazeeh"
         meeting.apply(identity)
         meeting.pause()
@@ -320,6 +330,37 @@ enum SourceChoice: Equatable {
         }
         updateWindows()
     }
+    func showStep(_ step: Int) {
+        guard isDemo, !meeting.hidden, !locked, (1...3).contains(step) else { return }
+        playback?.cancel()
+        speech.stopSpeaking(at:.immediate)
+        clearHold()
+        let options = (meeting.automatic,meeting.retention,meeting.readingTime)
+        meeting = Meeting(name:name)
+        (meeting.automatic,meeting.retention,meeting.readingTime) = options
+        for index in 0...step {
+            Rehearsal.step(index,into:&meeting)
+            if index == 1 && !meeting.automatic { meeting.hotkey() }
+        }
+        demoStep = step
+        updateWindows()
+    }
+    func hoverCard(_ value: Bool) {
+        guard value != overCard else { return }
+        overCard = value
+        updateHold()
+    }
+    func togglePin() { pin.toggle(); updateHold() }
+    func updateHold() {
+        let hold = meeting.visible != nil && (pin || proof || overCard)
+        if meeting.holding != hold { meeting.hold(hold) }
+    }
+    func clearHold() {
+        overCard = false
+        pin = false
+        proof = false
+        meeting.hold(false)
+    }
     func correct(_ original: Turn, words: String,channel: Origin, speaker: String) throws {
         guard !isDemo else { return }
         let old = meeting.generation
@@ -334,14 +375,14 @@ enum SourceChoice: Equatable {
     func dismiss() {
         cancelRank()
         meeting.dismiss()
-        proof = false
+        clearHold()
         updateWindows()
     }
     func toggleHidden() {
         guard !locked else { return }
         let hide = !meeting.hidden
         meeting.hide(hide)
-        proof = false
+        clearHold()
         cancelRank()
         if hide { stopFeed(); snapshot.cancel(); speech.stopSpeaking(at:.immediate); stopRefresh(); hideAll() }
         updateWindows()
@@ -413,7 +454,7 @@ enum SourceChoice: Equatable {
         entries.removeAll { $0.key == key }
         sourceState[key] = nil
         meeting.forget(key)
-        proof = false
+        clearHold()
         cancelRank()
         updateWindows()
     }

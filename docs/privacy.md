@@ -9,7 +9,7 @@
 | Microphone | Identified as You. Other voices in the room can be misattributed. | Select before starting. Use headphones to reduce echo. |
 | System audio | Includes other apps and notifications by default. The single-app filter requests audio from a chosen running process. No screen output is registered on the audio stream. | Select a call app under Audio & timing. Check the result with synthetic speech. Browsers can include other tabs. Audio from helper processes may be missing. Reselect if the app exits. |
 | Apple speech | Local English model. A missing asset may require an explicit download from Apple. | Install from Meeting. No automatic cloud fallback. |
-| Deepgram | Selected raw audio sent over separate encrypted WebSocket streams. Remote speaker tags are estimates. | Save a key, select the engine, approve sending audio, then confirm consent. Stop with Pause. |
+| Deepgram | Selected raw audio sent over separate encrypted WebSocket streams. Only the remote channel requests speaker labels, which are estimates. | Save a key, select the engine, approve sending audio, then confirm consent. Stop with Pause. |
 | Window text | One user-selected window, one local OCR pass. Text expires after a minute. | Approve each read separately. Forget it earlier in Sources. Screen excerpts stay out of model ranking. |
 | Presentation | A separate silent video surface requests display content with Cue excluded. Other applications and notifications may appear. | Confirm before creating it. Select only the Presentation window in the meeting app. Stop from Cue or the menu bar. |
 | Local sharing check | Cue opens two synthetic windows and creates temporary images and a short silent movie of its own windows. | Start or cancel explicitly. The test directory is removed on normal completion or cancellation. A forced quit may leave synthetic test files in temporary storage. |
@@ -19,9 +19,11 @@
 
 The default suggestion engine works locally. It uses explicit English statements and approved responses. Optional model ranking highlights a related passage in the evidence view. It cannot change the spoken line.
 
+Cue sets the [Deepgram model improvement opt-out](https://developers.deepgram.com/trust-security/your-data) on both channels. Usage and request metadata can remain at the provider. The flag can affect pricing. Cue waits for a completed utterance or a tagged speaker change before offering an answer from the stream.
+
 **Connections** verifies a selected model with a synthetic request. This request may consume a quota. Apple Intelligence uses the system model. Ollama uses an existing endpoint on `127.0.0.1:11434`. Verify how that model is served. A local endpoint can still forward data. The OpenAI API uses a separately configured key and chat model. An optional Codex route runs a trusted, user-selected CLI, checks sign-in and uses ephemeral, read-only execution from a temporary directory. ChatGPT sign-in and API billing are separate. Cue never reads a Codex login file or browser session.
 
-External ranking needs a separate opt-in. Each request contains the question and up to six filtered excerpts, without file paths or location metadata added to the prompt. The prompt can contain personal details you selected or spoke. The budget is 25 ranking requests for an authorization. Verification requests are separate. Provider choice, pause and session clearing affect authorization. Private profile and screen answers skip ranking. A remote service has its own retention practices. Clearing local text cannot recall data already sent.
+External ranking needs a separate opt-in. Each request contains the question and up to six filtered, topic-related excerpts, without file paths or location metadata added to the prompt. The prompt can contain personal details you selected or spoke. The budget is 25 ranking requests for an authorization. Verification requests are separate. Provider choice, pause and session clearing affect authorization. Private profile and screen answers skip ranking. A remote service has its own retention practices. Clearing local text cannot recall data already sent.
 
 ## Source hygiene
 

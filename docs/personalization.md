@@ -26,7 +26,7 @@ Start with the few things you want to say in this meeting. You control the wordi
 | **Answers** | Likely questions, alternate phrasings, a sentence you would use and an optional shorter version | Match a recurring question without waiting for a model. |
 | **Boundaries** | Topics or names to withhold and one alias per line, such as `Garden = Orchard` | Match someone else’s project nickname while keeping the original wording in the evidence. |
 
-Use **My work → Import text or résumé** for a small approved plain-text, Markdown or text-based PDF document. This copies filtered text into the draft. It does not track subsequent edits. Reword résumé bullets with an explicit subject. A line that passed filtering may still be too ambiguous to support a claim. Check each one using Preview.
+Use **My work → Import text or résumé** for a small approved plain-text, Markdown or text-based PDF document. This copies filtered text into the draft. It does not track subsequent edits. Reword résumé bullets with an explicit subject. Choose **Review wording** to see the speaker and status assigned to each recognized line. A line that passed filtering may still be too ambiguous to support a claim. Check each one using Preview.
 
 For a large set of responses, choose **Answers → Import questions** and select a text or Markdown file. [Download a sample format](../Examples/Answers.md). Use adjacent lines like these.
 

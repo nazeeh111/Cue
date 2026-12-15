@@ -1,263 +1,202 @@
-import SwiftUI
 import AppKit
+import SwiftUI
 import CueCore
-
-extension Color {
-    static let pine = Color(red:0.04,green:0.42,blue:0.37)
-    static let sea = Color(red:0.49,green:0.90,blue:0.77)
-    static let ink = Color(red:0.091,green:0.126,blue:0.132)
-    static let paper = Color(nsColor:.controlBackgroundColor)
-}
-
-struct CueMark: View {
-    var body: some View {
-        Canvas { context, size in
-            let k = size.width / 32
-            var quote = Path()
-            for x in [4.0,17.0] {
-                quote.move(to:CGPoint(x:x*k,y:20*k))
-                quote.addLine(to:CGPoint(x:x*k,y:14*k))
-                quote.addQuadCurve(to:CGPoint(x:(x+8)*k,y:6*k),control:CGPoint(x:x*k,y:6*k))
-                quote.move(to:CGPoint(x:x*k,y:17*k))
-                quote.addLine(to:CGPoint(x:(x+7)*k,y:17*k))
-            }
-            context.stroke(quote,with:.foreground,style:StrokeStyle(lineWidth:4*k,lineCap:.round))
-            var line = Path()
-            line.move(to:CGPoint(x:4*k,y:27*k))
-            line.addLine(to:CGPoint(x:25*k,y:27*k))
-            context.stroke(line,with:.foreground,style:StrokeStyle(lineWidth:2*k,lineCap:.round))
-        }.aspectRatio(1,contentMode:.fit).accessibilityHidden(true)
-    }
-}
-
-struct PanelButton: View {
-    let icon: String
-    let label: String
-    let action: () -> Void
-    @State private var over = false
-    var body: some View {
-        Button(action:action) {
-            Image(systemName:icon).font(.system(size:14,weight:.medium))
-                .frame(width:28,height:28)
-                .background(.white.opacity(over ? 0.14 : 0.001),in:RoundedRectangle(cornerRadius:6))
-        }.buttonStyle(.plain).accessibilityLabel(label).help(label).onHover { over = $0 }
-    }
-}
-
-struct CuePanel: View {
-    @ObservedObject var desk: Desk
-    var embedded = false
-    var testing = false
-    var body: some View {
-        let answer = desk.meeting.visible
-        let highlight = answer?.kind == .clarify ? Color(red:1,green:0.81,blue:0.53) : Color.sea
-        VStack(alignment:.leading,spacing:0) {
-            HStack(spacing:6) {
-                CueMark().frame(width:18,height:18)
-                Text(answer?.header ?? desk.status).font(.system(size:13,weight:.semibold))
-                Spacer()
-                if desk.isDemo { Text("Sample").font(.caption).foregroundStyle(.white.opacity(0.72)) }
-                if desk.meeting.pending != nil {
-                    Button("Next") { desk.request() }.buttonStyle(.plain).help("Read the latest question")
-                }
-                if !embedded {
-                    HStack(spacing:2) {
-                        PanelButton(icon:"pause.fill",label:"Pause capture  ⌃⌥⌘P") { desk.stop() }
-                        PanelButton(icon:"eye.slash",label:"Hide all Cue windows  ⌃⌥⌘H") { desk.toggleHidden() }
-                        PanelButton(icon:"xmark",label:"Dismiss suggestion  ⌃⌥⌘D") { desk.dismiss() }
-                    }.foregroundStyle(.white.opacity(0.86))
-                }
-            }.foregroundStyle(highlight).frame(height:28)
-            Text(answer?.words ?? "I’ll wait for a question.").font(.system(size:20,weight:.medium))
-                .lineSpacing(2).lineLimit(5).minimumScaleFactor(0.76)
-                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
-                .fixedSize(horizontal:false,vertical:false)
-                .accessibilityLabel(answer?.words ?? "Waiting for a question")
-            HStack {
-                if testing {
-                    Text("Practice only · Close from the Cue menu").foregroundStyle(.white.opacity(0.78))
-                } else if let answer, !answer.evidence.isEmpty {
-                    Button { desk.showProof() } label: {
-                        HStack(spacing:5) {
-                            Image(systemName:"link")
-                            Text("\(answer.evidence.count) source\(answer.evidence.count == 1 ? "" : "s")")
-                            Image(systemName:"chevron.right").font(.system(size:10,weight:.semibold))
-                        }
-                    }.buttonStyle(.plain).foregroundStyle(highlight).help("Check the supporting conversation or revision")
-                    Spacer()
-                    Text(answer.evidence.last?.location ?? "").lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(.white.opacity(0.72)).monospacedDigit()
-                } else {
-                    Text("⌃⌥⌘Return to suggest").foregroundStyle(.white.opacity(0.72))
-                }
-            }.font(.system(size:12,weight:.medium)).frame(height:20)
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal,20).padding(.vertical,14).frame(width:424,height:192)
-        .background(Color.ink,in:RoundedRectangle(cornerRadius:18,style:.continuous))
-        .overlay(RoundedRectangle(cornerRadius:18,style:.continuous).stroke(.white.opacity(0.14)))
-        .environment(\.colorScheme,.dark)
-        .onHover { if !embedded { desk.meeting.hold($0 || desk.proof) } }
-    }
-}
-
-struct ProofView: View {
-    @ObservedObject var desk: Desk
-    var body: some View {
-        VStack(alignment:.leading,spacing:12) {
-            HStack {
-                Text("Supporting evidence").font(.headline)
-                Spacer()
-                PanelButton(icon:"xmark",label:"Close evidence") { desk.showProof() }
-            }
-            ScrollView {
-                VStack(alignment:.leading,spacing:12) {
-                    if let reply = desk.meeting.visible {
-                        Text(reply.question).font(.callout).foregroundStyle(.secondary)
-                        ForEach(Array(reply.evidence.enumerated()),id:\.offset) { _,citation in
-                            EvidenceRow(citation:citation)
-                        }
-                        if let ranked = desk.ranked, !reply.evidence.contains(ranked) {
-                            Text("Related source · \(desk.provider.advisor.rawValue)").font(.headline)
-                            EvidenceRow(citation:ranked)
-                        }
-                        let earlier = reply.prior.filter { !reply.evidence.contains($0) }
-                        if !earlier.isEmpty {
-                            Divider()
-                            Text("Previous answer").font(.headline)
-                            ForEach(Array(earlier.enumerated()),id:\.offset) { _,citation in
-                                EvidenceRow(citation:citation,historical:true)
-                            }
-                        }
-                    }
-                }.frame(maxWidth:.infinity,alignment:.leading)
-            }
-        }.padding(20).frame(width:424,height:348)
-            .background(Color.paper,in:RoundedRectangle(cornerRadius:16))
-    }
-}
-
-struct EvidenceRow: View {
-    let citation: Citation
-    var historical = false
-    var body: some View {
-        VStack(alignment:.leading,spacing:4) {
-            HStack {
-                Text(citation.location).font(.system(size:12,weight:.medium)).lineLimit(1)
-                    .truncationMode(.middle).help(citation.revision)
-                Spacer()
-                if let url = citation.url, !historical || citation.origin == .github {
-                    Button { NSWorkspace.shared.open(url) } label: {
-                        Label("Open",systemImage:"arrow.up.right")
-                    }.buttonStyle(.link)
-                }
-            }
-            Text(citation.quote).font(.system(size:14)).fixedSize(horizontal:false,vertical:true)
-            if !citation.origin.isSpeech {
-                Text(citation.date.formatted(date:.abbreviated,time:.shortened)).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        .padding(.leading,12)
-        .overlay(alignment:.leading) { Rectangle().fill(historical ? Color.secondary : .pine).frame(width:2) }
-    }
-}
 
 struct RootView: View {
     @ObservedObject var desk: Desk
-    @State private var confirmErase = false
-    @Environment(\.colorScheme) private var theme
-    var accent: Color { theme == .dark ? .sea : .pine }
+
     var body: some View {
-        HStack(spacing:0) {
-            VStack(alignment:.leading,spacing:4) {
-                HStack(spacing:8) {
-                    CueMark().frame(width:26,height:26).foregroundStyle(accent)
-                    Text("Cue").font(.system(size:24,weight:.semibold))
-                }.padding(.leading,10).padding(.bottom,12)
-                Button { desk.page = .profile } label: {
-                    HStack(spacing:8) {
-                        Text(String((desk.identity?.name ?? desk.name).prefix(1)).uppercased())
-                            .font(.system(size:15,weight:.medium,design:.serif))
-                            .frame(width:28,height:28).background(Color.primary.opacity(0.08),in:Circle())
-                        VStack(alignment:.leading,spacing:2) {
-                            Text(desk.identity?.name ?? desk.name).fontWeight(.medium).lineLimit(1)
-                            Text(desk.identity?.workspace ?? "Set up my profile").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        Spacer()
-                        Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
-                    }.contentShape(Rectangle())
-                }.buttonStyle(.plain).padding(.horizontal,8).padding(.bottom,12)
-                Divider().padding(.bottom,8)
-                ForEach(Page.allCases,id:\.self) { page in
-                    Button { desk.page = page } label: {
-                        HStack(spacing:10) {
-                            Image(systemName:page.symbol).frame(width:18)
-                            Text(page.rawValue)
-                            Spacer()
-                            if page == .sources && !desk.meeting.documents.isEmpty { Text("\(desk.meeting.documents.count)").foregroundStyle(.secondary) }
-                        }.padding(.horizontal,12).frame(height:36)
-                            .background(desk.page == page ? Color.primary.opacity(0.08) : .clear,in:RoundedRectangle(cornerRadius:8))
-                            .contentShape(Rectangle())
-                    }.buttonStyle(.plain).foregroundStyle(desk.page == page ? accent : .primary)
-                }
-                Spacer()
-                VStack(alignment:.leading,spacing:10) {
-                    Shortcut(name:"Suggest",keys:"⌃⌥⌘↩")
-                    Shortcut(name:"Sources",keys:"⌃⌥⌘E")
-                    Shortcut(name:"Catch up",keys:"⌃⌥⌘B")
-                    Shortcut(name:"Pause",keys:"⌃⌥⌘P")
-                    Shortcut(name:"Hide / show",keys:"⌃⌥⌘H")
-                    Shortcut(name:"Dismiss",keys:"⌃⌥⌘D")
-                    Shortcut(name:"Share lock",keys:"⌃⌥⌘L")
-                    if !desk.keyWarning.isEmpty { Text(desk.keyWarning).font(.caption).foregroundStyle(.orange) }
-                    Divider()
-                    Button(role:.destructive) { confirmErase = true } label: {
-                        Label("Clear session",systemImage:"trash")
-                    }.buttonStyle(.plain)
-                        .confirmationDialog("Clear this session?",isPresented:$confirmErase) {
-                            Button("Stop and clear",role:.destructive) { desk.erase() }
-                        } message: { Text("Drops conversation, answers and selected sources from memory. Original files and saved keys stay in place.") }
-                }.padding(.horizontal,10).font(.system(size:12)).foregroundStyle(.secondary)
-            }.padding(.horizontal,12).padding(.vertical,24).frame(width:196)
-            Divider()
-            VStack(alignment:.leading,spacing:0) {
-                HStack {
-                    Text(desk.page.rawValue).font(.system(size:23,weight:.semibold))
-                    Spacer()
-                    Circle().fill(desk.running ? Color.orange : (desk.isDemo ? accent : Color.secondary)).frame(width:7,height:7)
-                    Text(desk.status).font(.system(size:13,weight:.medium))
-                    if desk.running { Text(Timecode.format(Double(desk.elapsed))).monospacedDigit() }
-                    if !desk.stopped {
-                        Button(desk.isDemo ? "End sample" : "Pause") { desk.stop() }
+        GeometryReader { proxy in
+            let compact = proxy.size.width < 955
+            HStack(spacing:0) {
+                SideRail(desk:desk)
+                    .frame(width:compact ? 181 : 208)
+                Color.outline.frame(width:1)
+                VStack(alignment:.leading,spacing:0) {
+                    PageHeader(desk:desk,compact:compact)
+                        .padding(.top,20).padding(.bottom,18)
+                    if desk.page == .meeting {
+                        MeetingView(desk:desk,compact:compact)
+                    } else {
+                        ScrollView {
+                            VStack(alignment:.leading,spacing:18) {
+                                if !desk.isDemo && !desk.message.isEmpty { StatusNote(desk:desk) }
+                                switch desk.page {
+                                case .meeting: EmptyView()
+                                case .profile: EditProfile(desk:desk,compact:compact)
+                                case .sources: SourcesView(desk:desk)
+                                case .history: ConversationView(desk:desk)
+                                case .settings: SettingsView(desk:desk)
+                                case .sharing: SharingView(desk:desk)
+                                }
+                            }.padding(.horizontal,2).padding(.bottom,24)
+                                .frame(maxWidth:900,alignment:.leading).frame(maxWidth:.infinity,alignment:.leading)
+                        }.id(desk.page)
                     }
-                    Button("Share lock") { desk.lockForSharing() }.help("Hide all Cue windows and block reopening until you unlock in the menu bar.")
-                    Button("Hide") { desk.toggleHidden() }.help("Hides all windows. Capture continues if active.")
-                }.padding(.bottom,16)
-                Divider()
-                ScrollView {
-                    VStack(alignment:.leading,spacing:20) {
-                        switch desk.page {
-                        case .meeting: MeetingView(desk:desk)
-                        case .profile: EditProfile(desk:desk)
-                        case .sources: SourcesView(desk:desk)
-                        case .history: ConversationView(desk:desk)
-                        case .settings: SettingsView(desk:desk)
-                        case .sharing: SharingView(desk:desk)
-                        }
-                        if !desk.message.isEmpty {
-                            Text(desk.message).font(.callout).foregroundStyle(.secondary)
-                                .frame(maxWidth:.infinity,alignment:.leading)
-                        }
-                    }.frame(maxWidth:.infinity,alignment:.leading).padding(.vertical,20).padding(.horizontal,2)
-                }.scrollIndicators(.automatic)
-            }.padding(.horizontal,28).padding(.top,24)
-            .background(Color.paper)
-        }.frame(minWidth:792,minHeight:594).tint(accent)
+                }.padding(.horizontal,compact ? 20 : 30).background(Color.stage)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
+        }.frame(minWidth:832,minHeight:620)
+            .ignoresSafeArea(.container,edges:.top)
+            .background(Color.stage)
+            .foregroundStyle(Color.labelInk)
+            .tint(Color.action)
     }
 }
 
-struct Shortcut: View {
+private struct SideRail: View {
+    @ObservedObject var desk: Desk
+    @State private var confirmErase = false
+    @State private var shortcuts = false
+    var body: some View {
+        VStack(alignment:.leading,spacing:0) {
+            HStack(spacing:9) {
+                CueMark().frame(width:29,height:29).foregroundStyle(Color.action)
+                Text("Cue").font(.system(size:25,weight:.bold,design:.rounded)).kerning(-0.7)
+            }.padding(.leading,10).padding(.top,48).padding(.bottom,25)
+            menu("Session",[.meeting,.history])
+            menu("Personalize",[.profile,.sources])
+            menu("Controls",[.sharing,.settings])
+            Spacer(minLength:12)
+            RailLink(icon:desk.keyWarning.isEmpty ? "keyboard" : "exclamationmark.triangle",title:"Shortcuts",active:false) { shortcuts = true }
+                .keyboardShortcut("/",modifiers:[.command])
+                .sheet(isPresented:$shortcuts) { ShortcutGuide(show:$shortcuts,warning:desk.keyWarning) }
+            RailLink(icon:"trash",title:"Clear session",active:false) { confirmErase = true }
+                .confirmationDialog("Clear this session?",isPresented:$confirmErase) {
+                    Button("Stop and clear",role:.destructive) { desk.erase() }
+                } message: {
+                    Text("This stops capture and removes the conversation, answers, sources and unsaved profile edits. Original files, saved profiles and keys stay in place.")
+                }
+            Color.outline.frame(height:1).padding(.vertical,14).padding(.horizontal,7)
+            Button { desk.page = .profile } label: {
+                HStack(spacing:9) {
+                    Monogram(name:desk.identity?.name ?? desk.name)
+                    VStack(alignment:.leading,spacing:3) {
+                        Text(desk.identity?.name ?? desk.name).font(.system(size:13,weight:.semibold))
+                        Text(desk.identity?.workspace ?? "Set up profile").font(.system(size:11.5)).foregroundStyle(Color.faint)
+                    }.lineLimit(1)
+                    Spacer(minLength:2)
+                    Image(systemName:"chevron.right").font(.system(size:10,weight:.medium)).foregroundStyle(Color.faint)
+                }.padding(.horizontal,6).frame(height:46).contentShape(Rectangle())
+            }.buttonStyle(.plain).help("Edit the active profile")
+        }
+        .padding(.horizontal,12).padding(.bottom,17)
+        .frame(maxHeight:.infinity,alignment:.topLeading).background(Color.rail)
+        .onChange(of:desk.meeting.hidden) { _,value in
+            if value { shortcuts = false; confirmErase = false }
+        }
+    }
+    private func menu(_ title: String,_ pages: [Page]) -> some View {
+        VStack(alignment:.leading,spacing:3) {
+            SmallLabel(title).padding(.leading,12).padding(.bottom,4)
+            ForEach(pages,id:\.self) { page in
+                RailLink(icon:page.symbol,title:page.rawValue,active:desk.page == page,
+                         count:page == .sources ? desk.meeting.documents.count :
+                            (page == .history ? desk.meeting.turns.count : 0)) { desk.page = page }
+            }
+        }.padding(.bottom,16)
+    }
+}
+
+struct Monogram: View {
     let name: String
-    let keys: String
-    var body: some View { HStack { Text(name); Spacer(); Text(keys).monospacedDigit() } }
+    var size: CGFloat = 34
+    var body: some View {
+        Text(String(name.trimmingCharacters(in:.whitespaces).prefix(1)).uppercased())
+            .font(.system(size:size*0.48,weight:.semibold,design:.serif))
+            .foregroundStyle(Color.ink).frame(width:size,height:size)
+            .background(LinearGradient(colors:[.swatch(0xE2F6AE),.swatch(0x8BE4CA)],
+                                       startPoint:.topLeading,endPoint:.bottomTrailing),in:Circle())
+            .overlay(Circle().strokeBorder(.black.opacity(0.06))).accessibilityHidden(true)
+    }
+}
+
+private struct RailLink: View {
+    let icon: String
+    let title: String
+    let active: Bool
+    var count = 0
+    let action: () -> Void
+    @State private var hovered = false
+    var body: some View {
+        Button(action:action) {
+            HStack(spacing:10) {
+                Image(systemName:icon).font(.system(size:15,weight:.medium)).frame(width:19)
+                Text(title).font(.system(size:13.5,weight:active ? .semibold : .medium)).lineLimit(1)
+                Spacer(minLength:1)
+                if count > 0 {
+                    Text("\(count)").font(.system(size:11,weight:.medium)).monospacedDigit()
+                        .foregroundStyle(active ? Color.action : Color.faint)
+                }
+            }.padding(.horizontal,11).frame(height:36)
+                .foregroundStyle(active ? Color.action : Color.labelInk.opacity(0.87))
+                .background(active ? Color.cloud : (hovered ? Color.labelInk.opacity(0.05) : .clear),
+                            in:RoundedRectangle(cornerRadius:10,style:.continuous)).contentShape(Rectangle())
+        }.buttonStyle(.plain).onHover { hovered = $0 }
+            .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+private struct ShortcutGuide: View {
+    @Binding var show: Bool
+    var warning: String
+    private let keys = [("Suggest","↩"),("Check evidence","E"),("Catch up","B"),("Next step","N"),
+                        ("Ask back","F"),("Pause or stop","P"),("Hide or show","H"),("Dismiss","D"),("Share lock","L")]
+    var body: some View {
+        VStack(alignment:.leading,spacing:15) {
+            HStack {
+                Glyph("keyboard")
+                Text("Keyboard shortcuts").font(.title2.weight(.semibold))
+                Spacer()
+                Button("Done") { show = false }.keyboardShortcut(.cancelAction)
+            }
+            Text("Use these from your meeting app. Unlock after sharing from the Cue menu in the menu bar.")
+                .font(.callout).foregroundStyle(Color.faint).fixedSize(horizontal:false,vertical:true)
+            if !warning.isEmpty { Text(warning).font(.callout).foregroundStyle(Color.amberInk) }
+            ForEach(keys.indices,id:\.self) { i in
+                HStack { Text(keys[i].0); Spacer(); Keycap(keys:"⌃ ⌥ ⌘  "+keys[i].1) }
+                if i == 4 { Divider() }
+            }
+        }.padding(25).frame(width:408).background(Color.stage)
+    }
+}
+
+private struct PageHeader: View {
+    @ObservedObject var desk: Desk
+    let compact: Bool
+    var body: some View {
+        HStack(spacing:10) {
+            Text(desk.page.rawValue).font(.system(size:compact ? 21 : 24,weight:.semibold)).kerning(-0.45).lineLimit(1)
+            HStack(spacing:6) {
+                let color: Color = desk.running ? .orange : (desk.isDemo ? .action : .faint)
+                Circle().fill(color).frame(width:7,height:7)
+                Text(desk.running ? Timecode.format(Double(desk.elapsed)) : desk.status)
+                    .font(.system(size:12,weight:.medium)).monospacedDigit()
+                    .foregroundStyle(desk.running ? Color.amberInk : Color.faint).lineLimit(1)
+            }.padding(.leading,compact ? 2 : 6).accessibilityLabel(desk.status)
+            Spacer(minLength:3)
+            if !desk.stopped {
+                Button(desk.isDemo ? "End sample" : desk.starting ? "Cancel" : "Pause") { desk.stop() }
+                    .buttonStyle(CueButton(desk.isDemo ? .line : .alert))
+            }
+            Button { desk.lockForSharing() } label: {
+                HStack(spacing:6) { Image(systemName:"lock.display"); Text("Share lock") }
+            }.buttonStyle(CueButton(.line)).help("Lock Cue before sharing a display. Listening continues.  ⌃⌥⌘L")
+            Button { desk.toggleHidden() } label: { Image(systemName:"eye.slash").frame(width:18) }
+                .buttonStyle(CueButton(.flat,padding:7)).help("Hide all windows. Listening continues.  ⌃⌥⌘H")
+                .accessibilityLabel("Hide")
+        }.frame(height:38)
+    }
+}
+
+struct StatusNote: View {
+    @ObservedObject var desk: Desk
+    var body: some View {
+        HStack(alignment:.firstTextBaseline,spacing:9) {
+            Image(systemName:"info.circle").foregroundStyle(Color.action)
+            Text(desk.message).font(.system(size:13)).fixedSize(horizontal:false,vertical:true)
+            Spacer(minLength:3)
+            Button { desk.message = "" } label: { Image(systemName:"xmark") }
+                .buttonStyle(.plain).accessibilityLabel("Dismiss message")
+        }.padding(12).frame(maxWidth:.infinity,alignment:.leading).background(Color.hint,in:RoundedRectangle(cornerRadius:11))
+    }
 }

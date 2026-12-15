@@ -155,7 +155,7 @@ extension Desk {
         stopRefresh()
         cancelRank()
         meeting.hide(true)
-        proof = false
+        clearHold()
         hideAll()
         updateWindows()
     }
@@ -209,60 +209,114 @@ extension Desk {
 struct SharingView: View {
     @ObservedObject var desk: Desk
     @State private var display: UInt32 = CGMainDisplayID()
+    @State private var multiple = false
+    private var busy: Bool { desk.presenting || desk.preparingFeed }
+    private var canTest: Bool { !busy && desk.stopped && desk.meeting.visible == nil }
     var body: some View {
-        VStack(alignment:.leading,spacing:20) {
-            Text("What will others see?").font(.system(size:24,weight:.medium,design:.serif))
-            ToneSection(title:"Share a whole screen or record",explanation:"Lock Cue before sharing. It closes the presentation and hides your controls, answers and evidence. Listening continues until you pause.") {
-                HStack {
-                    Button("Lock Cue now") { desk.lockForSharing() }.buttonStyle(.borderedProminent)
-                    Text("⌃⌥⌘L").foregroundStyle(.secondary)
-                    Spacer()
-                    if desk.running { Button("Pause listening") { desk.stop() } }
+        VStack(alignment:.leading,spacing:21) {
+            VStack(alignment:.leading,spacing:13) {
+                HStack(spacing:8) {
+                    Image(systemName:"lock.display").font(.system(size:16,weight:.medium)).foregroundStyle(Color.sea)
+                    SmallLabel("Full screen or recording",.sea)
                 }
-                Text("When sharing ends, unlock from the Cue menu bar. A new question cannot unlock it.").foregroundStyle(.secondary)
-            }
-            ToneSection(title:"Check what gets through",explanation:"The local tests inspect an image and a short silent movie of synthetic windows, then delete the files.") {
-                if desk.probing {
-                    HStack {
-                        Button(desk.practicing ? "Close practice slide" : "Cancel check") { desk.stopProbe() }
-                        if !desk.practicing { ProgressView().controlSize(.small) }
-                    }
-                } else {
-                    HStack {
-                        Button("Run local check") { desk.checkSharing() }
-                        Button("Check Presentation") { desk.checkSharing(.presentation) }
-                    }.disabled(!desk.stopped || desk.meeting.visible != nil || desk.presenting || desk.preparingFeed)
-                    if !desk.stopped || desk.meeting.visible != nil {
-                        Text("Pause and dismiss the answer first.").foregroundStyle(.secondary)
-                    }
+                Text("Lock Cue before you share.").font(.system(size:24,weight:.medium,design:.serif))
+                Text("Hide every Cue window until you unlock from the menu bar. Listening continues until you pause.")
+                    .foregroundStyle(.white.opacity(0.83)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
+                HStack(spacing:10) {
+                    Button { desk.lockForSharing() } label: {
+                        Label("Lock Cue now",systemImage:"lock")
+                    }.buttonStyle(CueButton(.mint,height:38))
+                    Text("⌃⌥⌘L").font(.system(size:13,weight:.medium)).foregroundStyle(.white.opacity(0.76))
+                    if desk.running { Button("Pause listening") { desk.stop() }.buttonStyle(CueButton(.glass)) }
                 }
-                if !desk.probeResult.isEmpty { Text(desk.probeResult).font(.callout).fixedSize(horizontal:false,vertical:true) }
-                Divider()
-                Text("Both checks use a test slide. To check Zoom or a recorder, share that slide alone and verify on another device.").font(.callout).foregroundStyle(.secondary)
-                if !desk.probing {
-                    Button("Show practice slide") { desk.checkSharing(.practice) }
-                        .disabled(!desk.stopped || desk.meeting.visible != nil || desk.presenting || desk.preparingFeed)
-                }
-            }
-            ToneSection(title:"Keep answers on your screen",explanation:"Share just your slides or another single app window. For a multi-app demo, Cue can create a separate Presentation window using ScreenCaptureKit.") {
-                if !desk.presenting && !desk.preparingFeed {
-                    Picker("Display to present",selection:$display) {
-                        ForEach(NSScreen.screens,id:\.self) { screen in
-                            if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
-                                Text(screen.localizedName).tag(number.uint32Value)
+            }.padding(.vertical,19).padding(.leading,23).padding(.trailing,146)
+                .frame(maxWidth:.infinity,alignment:.leading).velvet(art:0.38,strength:0.56)
+
+            VStack(alignment:.leading,spacing:12) {
+                Text("Keep answers in view").font(.system(size:17,weight:.semibold))
+                Picker("Presentation type",selection:$multiple) {
+                    Text("One window").tag(false)
+                    Text("Several apps").tag(true)
+                }.pickerStyle(.segmented).labelsHidden().controlSize(.large).disabled(busy || desk.probing)
+                VStack(alignment:.leading,spacing:14) {
+                    if multiple { displayChoice } else { singleChoice }
+                    if !busy {
+                        Divider()
+                        if desk.probing {
+                            HStack {
+                                if !desk.practicing { ProgressView().controlSize(.small) }
+                                Button(desk.practicing ? "Close practice slide" : "Cancel check") { desk.stopProbe() }
+                                    .buttonStyle(CueButton(.line))
+                            }
+                        } else {
+                            Text("The local check uses a synthetic slide and a short silent recording. Test files are removed afterward.")
+                                .font(.system(size:12.5)).foregroundStyle(Color.faint).fixedSize(horizontal:false,vertical:true)
+                            HStack {
+                                Button { desk.checkSharing(multiple ? .presentation : .window) } label: {
+                                    Label(multiple ? "Check Presentation" : "Run local check",systemImage:"checkmark.rectangle")
+                                }.buttonStyle(CueButton(.soft))
+                                if !multiple {
+                                    Button("Show practice slide") { desk.checkSharing(.practice) }.buttonStyle(CueButton(.line))
+                                }
+                            }.disabled(!canTest)
+                            if !canTest {
+                                Text(desk.isDemo ? "End the sample to run a sharing check." : "Pause and dismiss the answer before checking.")
+                                    .font(.callout).foregroundStyle(Color.amberInk)
                             }
                         }
+                        if !desk.probeResult.isEmpty {
+                            Text(desk.probeResult).font(.callout).foregroundStyle(Color.labelInk)
+                                .fixedSize(horizontal:false,vertical:true)
+                        }
                     }
-                    Toggle("I have permission to show this display. Other apps, notifications and private content outside Cue may appear.",isOn:$desk.shareApproved)
-                    Button("Create presentation window") { desk.beginFeed(display) }.disabled(!desk.shareApproved || desk.isDemo || desk.probing)
-                } else {
-                    Button(desk.presenting ? "Stop presentation" : "Cancel") { desk.stopFeed() }
-                }
-                if !desk.sharingMessage.isEmpty { Text(desk.sharingMessage).font(.callout) }
-                Divider()
-                Text("In Zoom, Meet or Teams, choose the single Presentation window. Sharing Desktop, the whole Cue app, or a screen region can reveal the overlay.").fixedSize(horizontal:false,vertical:true)
-                Text("The feed excludes Cue and carries no audio. Cue does not send it to a meeting. Verify on another device before relying on it.").foregroundStyle(.secondary)
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(18).cueSurface()
             }
+            Label("Check the receiving device and its recording. A desktop, shared screen region or the whole Cue app can reveal your overlay.",systemImage:"exclamationmark.shield")
+                .font(.system(size:13)).foregroundStyle(Color.amberInk).fixedSize(horizontal:false,vertical:true)
+        }
+        .onAppear { if busy { multiple = true } }
+        .onChange(of:display) { _,_ in desk.shareApproved = false }
+        .onChange(of:multiple) { _,_ in
+            desk.shareApproved = false
+            if !desk.probing { desk.probeResult = "" }
+        }
+        .onDisappear { desk.shareApproved = false }
+    }
+
+    private var singleChoice: some View {
+        VStack(alignment:.leading,spacing:10) {
+            step("1","In Zoom, Meet or Teams, select only the slides or document window.")
+            step("2","Check from another device. The content should be visible without Cue. Try the practice slide before using private material.")
+        }
+    }
+    @ViewBuilder private var displayChoice: some View {
+        if busy {
+            Label(desk.presenting ? "Presentation window open" : "Preparing a filtered feed…",systemImage:"display")
+                .font(.headline)
+            Button(desk.presenting ? "Stop presentation" : "Cancel") { desk.stopFeed() }.buttonStyle(CueButton(.main))
+        } else {
+            step("1","Create a silent view of a display with Cue excluded. Other apps and notifications can appear.")
+            Picker("Display",selection:$display) {
+                ForEach(NSScreen.screens,id:\.self) { screen in
+                    if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+                        Text(screen.localizedName).tag(number.uint32Value)
+                    }
+                }
+            }
+            Toggle("I have permission to show this display.",isOn:$desk.shareApproved)
+                .disabled(desk.isDemo || desk.probing)
+            Button("Create presentation window") { desk.beginFeed(display) }
+                .buttonStyle(CueButton(.main,height:38))
+                .disabled(!desk.shareApproved || desk.isDemo || desk.probing)
+            step("2","In your call app, share only the Presentation window. Cue never initiates the share.")
+        }
+        if !desk.sharingMessage.isEmpty { Text(desk.sharingMessage).font(.callout) }
+    }
+    private func step(_ number: String,_ value: String) -> some View {
+        HStack(alignment:.top,spacing:10) {
+            Text(number).font(.system(size:11,weight:.semibold)).frame(width:21,height:21)
+                .foregroundStyle(Color.action).background(Color.cloud,in:Circle())
+            Text(value).font(.system(size:14)).lineSpacing(2).fixedSize(horizontal:false,vertical:true)
         }
     }
 }

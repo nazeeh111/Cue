@@ -1,35 +1,143 @@
-# Compatibility checks
+# Reproduce Cue’s compatibility checks
 
-Run these on an Apple silicon Mac with Xcode 26 or later. Keep all recordings and transcripts local. Only synthetic voices belong in this procedure.
+Everything in this procedure uses synthetic speech, invented projects or public test revisions. Use a Mac with Apple silicon and macOS 26 or later. The [measurement report](measurements.md) distinguishes completed checks from follow-up trials.
 
-## Fast path
+## From Finder
 
-Run `swift test -j 2` and `swift run cue-check`. Check the exact corrected quote at L3, the prior version, the microphone time and the final conflict. Run `swift run cue-check --soak 90` for a time-compressed 90-minute transcript with one scripted cycle per minute. This measures decision time after text is final. It excludes speech recognition, networking, rendering and user reading time.
+1. Extract the [release ZIP](https://github.com/nazeeh111/Cue/releases/download/v0.1.0/Cue-0.1.0-arm64.zip). Open the app and confirm **Capture off**. There should be no microphone, screen or provider request on a fresh launch.
+2. Choose **Try a live correction**. In **Answer**, check the speaker’s index and the team’s Friday release. **Revision** should keep the index, replace Friday with a Monday plan and show both versions of line 3. **Conflict** should ask a question. Use the three step buttons to go back and compare.
+3. Choose **Float answer**, switch to a text editor and keep typing. Check the source count, hold with the pin, hide, show, dismiss and pause. The floating answer and its proof window must not take the editor’s input focus. Open Cue again from its menu bar.
+4. Choose **My profile → Try a fictional example**. Preview the introduction and the Garden alias. Try **My work → Review wording**. Test a private topic and switch between short and long answers. See the [profile guide](personalization.md).
+5. In **Meeting → Start meeting**, change the selected inputs. Check that the consent control resets. Cancel without starting. **Audio & timing** also lets you review the configuration without starting.
+6. Run the [sharing checks](#screen-sharing). You can use all of these tests without an external account.
+
+## Clean developer run
+
+Use Xcode 26+, Swift 6.2+ and Python 3.10+. The main app uses Apple frameworks with no third-party Swift dependencies.
+
+```sh
+git clone https://github.com/nazeeh111/Cue.git
+cd Cue
+git rev-parse HEAD
+swift test -j 2
+swift build --product cue-check -j 2
+.build/debug/cue-check --demo
+.build/debug/cue-check --github 0be9081d39e200cad96ff3de3276d76673e0c525 9aa0556322fcfe1cd8f9b8d0e12863445ed3a522
+.build/debug/cue-check --soak 90
+.build/debug/cue-check --turns
+./scripts/package.sh
+python3 scripts/check-package.py .artifacts/latest/Cue-0.1.0-arm64.zip
+git status --short
+```
+
+For a release comparison, check out its tag before building. The GitHub check reads the two public revisions over the network, using the dates on the revisions as the replay clock. A quota response is a failed refresh. The GitHub Actions version can use the runner’s short-lived read-only token. The ordinary public test requires no credential.
+
+The package check reopens the ZIP, validates the digest, file list, executable, usage strings, icon and version, then verifies the extracted signature in a fresh temporary folder. A successful local signature check cannot establish notarization. macOS file providers may add metadata to an expanded app in a synced folder.
 
 ## Synthetic audio
 
-These optional tools require Python 3.10+, network for initial public downloads and disk space for models. The download script checks pinned SHA-256s. It installs nothing globally. Inspect [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) and its model cards before use. No model, generated recording or third-party binary is included in Cue.
+The optional lab uses [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx), two Piper voices and local speech models. The download script checks SHA-256 values. Review the model cards before downloading or using the assets. The [Ryan model card](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/ryan/low/MODEL_CARD) lists a CC BY-NC-SA 4.0 dataset. [Amy’s card](https://huggingface.co/rhasspy/piper-voices/blob/main/en/en_US/amy/low/MODEL_CARD) refers to separate terms. Cue’s MIT license covers Cue’s code. Keep these third-party tools, recordings and test bundles local. They are excluded from the release.
 
 ```sh
 ./scripts/speech-assets.sh
 python3 scripts/voices.py
 python3 scripts/listen.py
-swift run cue-check --decoded .work/speech/batch-synthetic.json
-swift run cue-check --decoded .work/speech/batch-noise.json
-swift run cue-check --decoded .work/speech/streaming-synthetic.json
-swift run cue-check --native .work/speech
+.build/debug/cue-check --decoded .work/speech/batch-synthetic.json
+python3 scripts/lead-in.py
 ```
 
-The fixture has separate microphone and remote channels. The two speakers overlap three times. The recognizers use known segment boundaries. The reference text is held back from the recognizers. Zipformer receives 80 ms frames. Whisper gets complete utterances. Both receive silence padding. Recognition runs as fast as the host permits. The native check requires the Apple en-US asset. A missing correction or personal attribution fails the decoded check. Inspect the dispute and spoken-correction fields separately.
+The 16 kHz stereo fixture has seven timestamped turns and three overlaps. Each track has one known synthetic speaker. Speech recognizers receive audio and no reference words. The short test uses known boundaries. Whisper sees whole utterances. Zipformer gets 80 ms blocks. Both receive 500 ms of lead-in and 800 ms of tail silence. The independent sensitivity run adds 1.5 seconds to each clean clip’s lead-in.
 
-## Interactive checks
+`--decoded` creates a temporary Markdown file. After turn three, the harness atomically updates that file and reads it back. The production meeting engine must show the original answer, quote the new line and preserve the old revision, catch a dispute, accept a correction from the known speaker and answer the final ownership question. The command exits nonzero on a miss. These additional runs expose known failures. Inspect the trace and the returned status separately for each one.
 
-On a logged-in Mac, launch Cue from Finder. Run Rehearse, focus another app and verify no keystrokes move to Cue. Compare panel bounds before and after the correction. Click the source count. Hide during a correction, restore, dismiss, pause and clear. Confirm no new answer appears while hidden. Use `swift run Cue --self-check` for the automated synthetic window check.
+```sh
+.build/debug/cue-check --decoded .work/speech/batch-noise.json
+.build/debug/cue-check --decoded .work/speech/streaming-synthetic.json
+.build/debug/cue-check --decoded .work/speech/streaming-noise.json
+```
 
-Test mic alone, system audio alone and both with synthetic voices, with and without headphones. Verify interruption timestamps. Change the default device and confirm a stop or a clear recovery indication. Deny each permission in a separate test account. Test a stale document, a deleted note and a GitHub outage. Verify secrets do not appear in evidence.
+### Apple speech and system model
 
-For each application and OS version, share a single synthetic slide window labelled “Orchard quarterly”. Keep Cue visible over it showing the rehearsal correction. Inspect a separate receiver and the exported recording. Check that the slide is visible, Cue text is absent and a positive control can actually detect the overlay. Repeat after switching displays and moving the panel. Treat any absent measurement as unverified. For entire-display sharing, hide all Cue windows first. Never use an actual meeting to test this.
+On a logged-in Mac with the English speech asset installed, run the following after generating the fixture.
 
-## Failures and contributions
+```sh
+python3 scripts/native-lab.py
+```
 
-Report problems through [GitHub issues](https://github.com/nazeeh111/Cue/issues). Include only OS version, build, mode and synthetic reproduction steps. Do not post credentials, private names, real calls, notes, crash reports with paths or private screenshots.
+Open the printed **Cue Native Lab.app** in Finder and click **Run local comparison**. This app consumes only the generated clips and synthetic prompts. It needs no microphone or system audio. Wait for the result before scoring. If the system model is unavailable, inspect the speech files individually. Run `python3 scripts/native-lab.py --context` and open **Cue Context Lab.app** to compare 12 independent model prompts built from the six distinct caller lines.
+
+```sh
+python3 scripts/score-native.py
+.build/debug/cue-check --decoded .work/native-lab/native-synthetic.json
+.build/debug/cue-check --decoded .work/native-lab/native-noise.json
+```
+
+The command-line alternative `.build/debug/cue-check --native .work/speech` uses the individual clean voice files. A background shell can lack access to assets available to the logged-in app. Never report a failed availability check as a model response.
+
+### From an audio sample to a visible answer
+
+```sh
+swift build -j 2
+python3 scripts/window-lab.py --audio
+```
+
+Open the printed debug-only **Cue Window Lab.app** in Finder. It renders the actual windows at two sizes and in both appearances, feeds the generated tracks to the on-device transcribers at normal speed, rewrites a temporary note and captures the floating card when it changes. This test does not play the call or open an input device. Wait for the lab to close. Supply its adjacent `views` folder to `python3 scripts/check-frames.py`. Each condition should produce five readable frames. The checks include OCR, source revisions and a return to the correct personal claim after the dispute. Omit `--audio` for a visual check with no speech assets.
+
+### Longer audio and text
+
+```sh
+python3 scripts/long-call.py --minutes 30
+python3 scripts/stream-lab.py
+```
+
+Use the same WAV with both engines. The first command can be slow. The local recognizers load once each, process 30-second windows of each track and alternate clean and noisy exchanges. Whisper has a sub-30-second input limit. The harness drops only verified trailing zero samples and refuses to discard speech. Use `--engine none` to generate the long fixture without running the additional decoders.
+
+Open **Cue Stream Lab.app** and click **Run continuous comparison**. Apple’s two analyzers stay alive for the entire file. This path has no turn boundaries. After completion, run the commands below using a single completed run in the lab folder. For multiple runs, pass the run ID to the scoring script and use its matching file.
+
+```sh
+python3 scripts/score-stream.py
+.build/debug/cue-check --continuous .work/native-stream/*.cycles.json
+```
+
+The speech stage uses the uninterrupted stream. The decision replay resets context between repeated exchanges to avoid answering from an earlier copy. It scores both the fixture’s known remote speaker and an unidentified call mix. The latter should keep a dispute open. The separate `--soak 90` test retains rolling memory over 90 minutes of simulated timestamps with distinct project identifiers. Neither procedure proves uninterrupted hardware capture.
+
+## Screen sharing
+
+- For a **single window**, choose **Sharing → One window → Run local check**. A successful result requires a readable positive control with the Cue card present. The received image and three movie samples must show the synthetic Orchard slide without the card. Both OCR and the dark area in the middle are checked. A blank frame fails.
+- For **Presentation**, choose **Sharing → Several apps → Check Presentation**. This test routes just the synthetic slide through the live renderer. It inspects the actual output window and a silent recording. It does not capture your desktop or verify the production display filter with real applications.
+- For **Zoom, Meet, Teams or a recorder**, choose **Show practice slide**. Share only the Orchard quarterly window. On a second device, check that the slide shows 24, 18 and 37 and that the dark Monday card is absent. Check the exported recording too. Repeat after moving the card, switching monitors and switching presenters. The practice slide closes after five minutes. This check has no automatic access to the meeting app or receiver.
+- **For full displays, application groups, regions, mirroring or unknown modes**, use Share lock before sharing. Try the show shortcut, the Dock and a new question while locked. Nothing should reopen. Unlock from the menu after sharing. Locking and hiding leave the selected capture active. Use Pause to stop it.
+
+For automation on a logged-in Mac, run these commands after a debug build.
+
+```sh
+python3 scripts/window-check.py
+python3 scripts/window-check.py --share-probe
+python3 scripts/window-check.py --through-presenter
+```
+
+The diagnostic controls only its own test windows. The separate `cue-check` executable inspects the received frames. Review the individual receiver steps in [the compatibility workflow](../.github/workflows/compatibility.yml). A skipped, failed or unavailable step leaves that mode unverified even if the rest of the workflow passed.
+
+## Alternatives, controls and failure cases
+
+With Node 24 available, `scripts/compare-turns.sh` downloads the pinned NexQ turn policy into ignored storage and verifies its hash. With Cargo and Rust, the following commands build only NexQ’s English detector and compare both labeled sets. The proprietary Cluely application is not installed by any script.
+
+```sh
+python3 scripts/nexq-detect.py --corpus Examples/Questions.tsv Examples/Continuous.tsv
+.build/debug/cue-check --detect Examples/Questions.tsv
+.build/debug/cue-check --detect Examples/Continuous.tsv
+.build/debug/cue-check --detect .work/detector/*/NexQ.tsv
+```
+
+Test only in a permitted environment with synthetic voices and no unrelated applications. Never intentionally exhaust a real quota.
+
+| Trial | Acceptance check |
+| --- | --- |
+| Mic alone, call alone, both, one app | Confirm the chosen channels. Play a separate synthetic control outside the chosen app. An unexpected voice disqualifies that setup. |
+| New participants, withdrawn agreement, denied microphone or screen access | Pause immediately. No late callback should restart capture. |
+| Audio device changes, app exit, sleep or deadline | Stop with a visible explanation. Reselect and reconfirm. A format-conversion test cannot replace a device swap. |
+| Outage, expired credential, 429 and mid-stream cancellation | Exclude the failed source or stop the selected provider. Suppress incomplete responses. Check the included scripted tests before any paid test. |
+| Stale revision and disagreement | Refuse the stale replacement. Require a short clarification for independent conflicting evidence. |
+| Deletion | Forget the turn and source. Search, preview and reopen evidence. No old wording should return. Delete saved test profiles and test keys separately. |
+
+Report issues with the OS version, app version and synthetic reproduction steps only. Never attach private screenshots, account data, meeting recordings, key material or logs with personal paths.

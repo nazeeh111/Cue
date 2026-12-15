@@ -3,6 +3,7 @@
 No reference text is used during recognition. Writes local, ignored results.
 """
 from pathlib import Path
+import argparse
 import array
 import json
 import re
@@ -24,10 +25,12 @@ def distance(ref,hyp):
 def words(text):
     return re.findall(r"[a-z0-9']+",text.lower())
 
-def run():
+def build():
     script=Path(__file__).resolve().with_name("decode.cpp")
     subprocess.run(["xcrun","clang++","-std=c++17","-O2","-I"+str(LIB/"include"),str(script),
                     "-L"+str(LIB/"lib"),"-lsherpa-onnx-c-api","-Wl,-rpath,"+str(LIB/"lib"),"-o",str(BASE/"decode")],check=True)
+
+def run():
     ref=json.loads((BASE/"reference.json").read_text())
     files=[]
     for variant in ["synthetic","noise"]:
@@ -65,4 +68,7 @@ def run():
             for event in series: print(" ",event["text"],flush=True)
 
 if __name__=="__main__":
-    run()
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--build-only",action="store_true")
+    build()
+    if not parser.parse_args().build_only: run()
