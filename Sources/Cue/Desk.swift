@@ -1,0 +1,408 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+import CueCore
+
+enum Page: String, CaseIterable {
+    case meeting = "Meeting"
+    case sources = "Sources"
+    case history = "Conversation"
+    case settings = "Connections"
+    var symbol: String {
+        switch self {
+        case .meeting: "waveform"
+        case .sources: "book.closed"
+        case .history: "text.bubble"
+        case .settings: "slider.horizontal.3"
+        }
+    }
+}
+
+enum SourceChoice: Equatable {
+    case note(URL)
+    case remote(GitHubSource,Bool)
+    var key: String {
+        switch self {
+        case .note(let url): url.path
+        case .remote(let source,_): source.key
+        }
+    }
+    var label: String {
+        switch self {
+        case .note(let url): url.lastPathComponent
+        case .remote(let source,_): "\(source.repo)/\(source.file)"
+        }
+    }
+    func load() async throws -> CueCore.Document {
+        switch self {
+        case .note(let url): return try NoteReader.load(url)
+        case .remote(let source,let useKey):
+            let key = useKey ? try Credential.github.read() : nil
+            if useKey && key == nil { throw CueError.credentials }
+            return try await source.load(token:key)
+        }
+    }
+}
+
+@MainActor final class Desk: ObservableObject {
+    @Published var page: Page = .meeting
+    @Published var meeting = Meeting()
+    @Published var consent = Consent()
+    @Published var running = false
+    @Published var starting = false
+    @Published var message = ""
+    @Published var hasSpeech = false
+    @Published var installing = false
+    @Published var proof = false
+    @Published var demoStep: Int?
+    @Published var elapsed = 0
+    @Published var name = "Nazeeh"
+    @Published var entries = [SourceChoice]()
+    @Published var sourceState = [String:String]()
+    @Published var sync = true
+    @Published var provider = ProviderConfig(.local) {
+        didSet { if provider != oldValue { invalidateProvider() } }
+    }
+    @Published var shareText = false {
+        didSet { if !shareText { cancelRank() } }
+    }
+    @Published var verified = false
+    @Published var checking = false
+    @Published var providerState = ""
+    @Published var ranked: Citation?
+    @Published var keyWarning = ""
+    @Published var typedQuestion = ""
+    @Published var allowSnapshot = false
+    private var refreshWork = [String:Task<Void,Never>]()
+    private var tickets = [String:UUID]()
+    private var startWork: Task<Void,Never>?
+    private var playback: Task<Void,Never>?
+    private var rankTask: Task<Void,Never>?
+    private var verification: Task<Void,Never>?
+    private var verifyTicket: UUID?
+    private var rankTicket: UUID?
+    private var modelRequests = 0
+    private var begin: Date?
+    private var syncTick = 0
+    private let capture = Capture()
+    private let snapshot = WindowText()
+    var updateWindows: () -> Void = {}
+    var showSetup: () -> Void = {}
+    var showProof: () -> Void = {}
+    var hideAll: () -> Void = {}
+    var isDemo: Bool { demoStep != nil }
+    var status: String {
+        if isDemo { return "Rehearsal" }
+        if starting { return "Starting" }
+        if running { return "Listening" }
+        if meeting.paused { return "Paused" }
+        return "Capture off"
+    }
+    var stopped: Bool { !running && !starting && !isDemo }
+    var advisorReady: Bool { provider.advisor == .local || (verified && (!provider.advisor.external || shareText)) }
+
+    func checkSpeech() {
+        Task { hasSpeech = await SpeechAssets.installed() }
+    }
+    func installSpeech() {
+        guard !installing else { return }
+        installing = true
+        Task {
+            defer { installing = false }
+            do { try await SpeechAssets.install(); message = "English speech recognition is ready" }
+            catch { message = CueError.speech.rawValue }
+            checkSpeech()
+        }
+    }
+
+    func start() {
+        guard stopped else { return }
+        do { try consent.validate() } catch { message = CueError.message(error); return }
+        if consent.engine == .apple && !hasSpeech { message = CueError.speech.rawValue; return }
+        message = ""
+        starting = true
+        let settings = consent
+        let offset = (meeting.turns.map(\.end).max() ?? -0.5) + 0.5
+        meeting.resume()
+        updateWindows()
+        startWork = Task { [weak self] in
+            guard let self else { return }
+            do {
+                try await capture.start(settings,offset:offset) { [weak self] event in
+                    guard let self else { return }
+                    switch event {
+                    case .success(let turn):
+                        let before = self.meeting.generation
+                        self.meeting.ingest(turn)
+                        self.changed(from:before)
+                    case .failure(let error):
+                        self.stop(with:CueError.message(error))
+                    }
+                }
+                try Task.checkCancellation()
+                running = true
+                starting = false
+                begin = Date()
+                modelRequests = 0
+                updateWindows()
+            } catch is CancellationError {} catch {
+                guard !Task.isCancelled else { return }
+                stop(with: error is CueError ? CueError.message(error) : CueError.permission.rawValue)
+            }
+        }
+    }
+    func tick() {
+        capture.check()
+        if let begin { elapsed = Int(Date().timeIntervalSince(begin)) }
+        let before = meeting.generation
+        meeting.tick()
+        changed(from:before)
+        syncTick += 1
+        if sync && !isDemo && !meeting.paused && !meeting.hidden {
+            for entry in entries {
+                let interval: Int
+                switch entry { case .note: interval = 5; case .remote: interval = 120 }
+                if syncTick % interval == 0 && refreshWork[entry.key] == nil { refresh(entry) }
+            }
+        }
+        if let screen = meeting.documents["snapshot"], Date().timeIntervalSince(screen.date) >= 60 { remove("snapshot") }
+    }
+    func changed(from old: UInt64) {
+        guard old != meeting.generation else { return }
+        if meeting.reply == nil { proof = false }
+        cancelRank()
+        updateWindows()
+        if !isDemo && meeting.pending == nil { rank() }
+    }
+    func stop(with reason: String = "Capture paused. Confirm consent to start again.") {
+        startWork?.cancel()
+        startWork = nil
+        playback?.cancel()
+        playback = nil
+        snapshot.cancel()
+        capture.stop()
+        stopRefresh()
+        cancelRank()
+        running = false
+        starting = false
+        begin = nil
+        consent.confirmed = false
+        consent.sendAudio = false
+        shareText = false
+        allowSnapshot = false
+        if isDemo { meeting = Meeting(name:name); demoStep = nil }
+        meeting.pause()
+        proof = false
+        message = reason
+        updateWindows()
+    }
+    func erase() {
+        stop(with:"Session cleared. Saved keys are managed in Connections.")
+        meeting.erase()
+        typedQuestion = ""
+        entries.removeAll()
+        sourceState.removeAll()
+        elapsed = 0
+        modelRequests = 0
+        page = .meeting
+        updateWindows()
+    }
+    func changeName(_ value: String) {
+        guard stopped, meeting.turns.isEmpty, entries.isEmpty else { return }
+        name = String(value.prefix(40))
+        meeting.name = name
+    }
+
+    func rehearse() {
+        guard stopped, entries.isEmpty, meeting.turns.isEmpty else { return }
+        let auto = meeting.automatic
+        let retain = meeting.retention
+        meeting = Meeting(name:name)
+        meeting.automatic = auto
+        meeting.retention = retain
+        demoStep = 0
+        consent.confirmed = false
+        consent.sendAudio = false
+        message = "Synthetic transcript only. No devices or providers in use."
+        Rehearsal.step(0,into:&meeting)
+        advance()
+        playback = Task { [weak self] in
+            do {
+                try await Task.sleep(for:.seconds(6))
+                self?.advance(automatic:true)
+                try await Task.sleep(for:.seconds(8))
+                self?.advance(automatic:true)
+            } catch {}
+        }
+    }
+    func advance(automatic: Bool = false) {
+        guard let step = demoStep, step < 3 else { return }
+        if !automatic { playback?.cancel() }
+        Rehearsal.step(step+1,into:&meeting)
+        if step == 0 && !meeting.automatic { meeting.hotkey() }
+        demoStep = step+1
+        updateWindows()
+    }
+    func dismiss() {
+        cancelRank()
+        meeting.dismiss()
+        proof = false
+        updateWindows()
+    }
+    func toggleHidden() {
+        let hide = !meeting.hidden
+        meeting.hide(hide)
+        proof = false
+        cancelRank()
+        if hide { snapshot.cancel(); stopRefresh(); hideAll() }
+        updateWindows()
+    }
+    func request() {
+        guard !meeting.paused, !meeting.hidden else { return }
+        let previous = meeting.generation
+        meeting.hotkey()
+        changed(from:previous)
+    }
+    func ask() {
+        guard !meeting.hidden, !isDemo, !typedQuestion.isEmpty else { return }
+        if meeting.paused { meeting.resume() }
+        let previous = meeting.generation
+        meeting.ask(typedQuestion,force:true)
+        if previous == meeting.generation { message = "Question withheld. Remove sensitive text or shorten it." }
+        else { typedQuestion = ""; changed(from:previous) }
+    }
+    func add(_ choice: SourceChoice) {
+        guard !isDemo, entries.count < 8, !entries.contains(where: { $0.key == choice.key }) else { return }
+        if meeting.paused { meeting.resume() }
+        meeting.reselect(choice.key)
+        entries.append(choice)
+        refresh(choice)
+    }
+    func refresh(_ choice: SourceChoice) {
+        let key = choice.key
+        guard !isDemo, !meeting.hidden, entries.contains(choice) else { return }
+        refreshWork[key]?.cancel()
+        let id = UUID()
+        tickets[key] = id
+        sourceState[key] = "Checking…"
+        refreshWork[key] = Task {
+            defer { if tickets[key] == id { refreshWork[key] = nil } }
+            do {
+                let doc = try await choice.load()
+                guard !Task.isCancelled, tickets[key] == id else { return }
+                let before = meeting.generation
+                let applied = meeting.replace(doc)
+                if !applied && meeting.documents[key]?.revision != doc.revision {
+                    meeting.forget(key)
+                    meeting.reselect(key)
+                    sourceState[key] = "Revision moved backwards. Check before reloading."
+                } else {
+                    let stale = Date().timeIntervalSince(doc.date) > 30*86400
+                    sourceState[key] = "\(stale ? "Older than 30 days" : "Checked") · \(doc.revision.prefix(8)) · \(doc.citations.count) lines"
+                }
+                changed(from:before)
+            } catch {
+                guard !Task.isCancelled, tickets[key] == id else { return }
+                if meeting.documents[key] != nil { meeting.forget(key); meeting.reselect(key); cancelRank() }
+                sourceState[key] = "Excluded · " + CueError.message(error)
+                updateWindows()
+            }
+        }
+    }
+    func stopRefresh() {
+        for (key,job) in refreshWork { job.cancel(); sourceState[key] = "Check cancelled" }
+        tickets.removeAll()
+        refreshWork.removeAll()
+    }
+    func remove(_ key: String) {
+        tickets[key] = nil
+        refreshWork.removeValue(forKey:key)?.cancel()
+        entries.removeAll { $0.key == key }
+        sourceState[key] = nil
+        meeting.forget(key)
+        proof = false
+        cancelRank()
+        updateWindows()
+    }
+    func chooseNote() {
+        let panel = NSOpenPanel()
+        panel.title = "Select one Markdown note"
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = false
+        panel.allowedContentTypes = [UTType(filenameExtension:"md") ?? .plainText]
+        if panel.runModal() == .OK, let url = panel.url { add(.note(url)) }
+    }
+    func readWindow() {
+        guard allowSnapshot, !isDemo, !meeting.hidden else { return }
+        allowSnapshot = false
+        snapshot.choose { [weak self] result in
+            guard let self, !self.meeting.hidden else { return }
+            switch result {
+            case .success(let doc):
+                self.meeting.reselect(doc.key)
+                let previous = self.meeting.generation
+                self.meeting.replace(doc)
+                self.changed(from:previous)
+            case .failure: self.message = "Couldn’t read the selected window. Check screen recording access."
+            }
+        }
+    }
+    func invalidateProvider() {
+        verifyTicket = nil
+        verification?.cancel()
+        verified = false
+        checking = false
+        providerState = ""
+        shareText = false
+        cancelRank()
+    }
+    func verify() {
+        invalidateProvider()
+        let client = provider
+        let ticket = UUID()
+        verifyTicket = ticket
+        checking = true
+        providerState = "Checking with a synthetic question…"
+        verification = Task {
+            defer { if ticket == verifyTicket { checking = false } }
+            do {
+                let time = try await client.verify()
+                guard ticket == verifyTicket else { return }
+                verified = true
+                providerState = String(format:"Verified · %.2f s for the sample",time)
+            } catch {
+                if ticket == verifyTicket { providerState = CueError.message(error) }
+            }
+        }
+    }
+    private func rank() {
+        guard advisorReady, provider.advisor != .local, !meeting.hidden, !meeting.paused,
+              let reply = meeting.reply, reply.kind == .answer, !meeting.holding,
+              modelRequests < 25 else { return }
+        let citations = meeting.claims.filter { claim in
+            claim.citation.origin != .screen && reply.evidence.contains { $0.origin == claim.citation.origin } &&
+                Date().timeIntervalSince(claim.citation.date) <= 30*86400
+        }.map(\.citation)
+        guard citations.count > 1, let input = try? Selection(question:reply.question,evidence:citations) else { return }
+        modelRequests += 1
+        let ticket = UUID(), generation = meeting.generation
+        let config = provider
+        rankTicket = ticket
+        rankTask = Task {
+            do {
+                let result = try await config.rank(input)
+                guard !Task.isCancelled, ticket == rankTicket, generation == meeting.generation else { return }
+                ranked = result
+                providerState = "Evidence ranked · \(modelRequests) of 25 requests"
+            } catch {
+                if ticket == rankTicket && !Task.isCancelled { verified = false; providerState = CueError.message(error) }
+            }
+        }
+    }
+    func cancelRank() {
+        ranked = nil
+        rankTicket = nil
+        rankTask?.cancel()
+        rankTask = nil
+    }
+}

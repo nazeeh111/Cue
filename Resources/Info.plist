@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "https://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleExecutable</key><string>Cue</string>
+    <key>CFBundleIdentifier</key><string>io.github.nazeeh111.Cue</string>
+    <key>CFBundleName</key><string>Cue</string>
+    <key>CFBundleDisplayName</key><string>Cue</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>0.1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleIconFile</key><string>Cue.icns</string>
+    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>LSMinimumSystemVersion</key><string>26.0</string>
+    <key>NSPrincipalClass</key><string>NSApplication</string>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSMicrophoneUsageDescription</key><string>When you start a session, Cue transcribes your microphone separately so your own work stays distinct from the team’s.</string>
+    <key>NSAudioCaptureUsageDescription</key><string>Cue transcribes audio from other apps when you turn on system audio and start listening.</string>
+    <key>NSSpeechRecognitionUsageDescription</key><string>Turn speech into a temporary English transcript for meeting suggestions.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Cue reads one window you select for local text recognition. It also uses ScreenCaptureKit for system audio.</string>
+    <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+    <key>NSHumanReadableCopyright</key><string>© 2026 Cue contributors. MIT License.</string>
+</dict>
+</plist>

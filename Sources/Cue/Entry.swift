@@ -1,0 +1,285 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+import CueCore
+
+@main enum Entry {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.regular)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+private final class FloatingCard: NSPanel {
+    override var canBecomeMain: Bool { false }
+    override var canBecomeKey: Bool { false }
+
+    init<Content: View>(_ content: Content, size: NSSize) {
+        super.init(contentRect:NSRect(origin:.zero,size:size),styleMask:[.nonactivatingPanel,.borderless],backing:.buffered,defer:false)
+        let view = NSHostingView(rootView:content)
+        view.sizingOptions = []
+        view.frame.size = size
+        contentView = view
+        isFloatingPanel = true
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        level = .floating
+        hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = true
+        isMovableByWindowBackground = true
+        collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary,.ignoresCycle]
+        animationBehavior = .none
+        isReleasedWhenClosed = false
+        isRestorable = false
+        isExcludedFromWindowsMenu = true
+    }
+}
+
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    let desk = Desk()
+    var window: NSWindow!
+    private var overlay: FloatingCard!
+    private var evidence: FloatingCard!
+    private var item: NSStatusItem!
+    private var shortcuts: Hotkeys?
+    private var timer: Timer?
+    private var hiddenSetup = false
+    private var checkMode = false
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        checkMode = CommandLine.arguments.contains("--self-check")
+        let frame = NSRect(x:0,y:0,width:844,height:656)
+        let root = NSHostingView(rootView:RootView(desk:desk))
+        root.frame = frame
+        window = NSWindow(contentRect:frame,styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
+        window.title = "Cue"
+        window.contentMinSize = NSSize(width:792,height:594)
+        window.contentView = root
+        window.isReleasedWhenClosed = false
+        window.isRestorable = false
+        window.center()
+        overlay = FloatingCard(CuePanel(desk:desk),size:.init(width:424,height:192))
+        evidence = FloatingCard(ProofView(desk:desk),size:.init(width:424,height:348))
+        overlay.title = "Cue suggestion"
+        evidence.title = "Cue evidence"
+        placeCard()
+        desk.updateWindows = { [weak self] in self?.refresh() }
+        desk.showSetup = { [weak self] in self?.openDesk() }
+        desk.hideAll = { [weak self] in
+            guard let self else { return }
+            hiddenSetup = window.isVisible
+            window.orderOut(nil)
+        }
+        desk.showProof = { [weak self] in
+            guard let self, desk.meeting.visible != nil else { return }
+            desk.proof.toggle()
+            desk.meeting.hold(desk.proof)
+            refresh()
+        }
+        makeMenus()
+        if checkMode {
+            window.orderFrontRegardless()
+            Task { await selfCheck() }
+            return
+        }
+        shortcuts = Hotkeys { [weak self] key in self?.action(key) }
+        if let shortcuts, !shortcuts.unavailable.isEmpty {
+            desk.keyWarning = "Shortcut in use · \(shortcuts.unavailable.joined(separator:", ")). Use the Cue menu."
+        }
+        NotificationCenter.default.addObserver(self,selector:#selector(displayChanged),name:NSApplication.didChangeScreenParametersNotification,object:nil)
+        NSWorkspace.shared.notificationCenter.addObserver(self,selector:#selector(sleeping),name:NSWorkspace.willSleepNotification,object:nil)
+        let pulse = Timer(timeInterval:1,repeats:true) { [weak self] _ in
+            Task { @MainActor in self?.desk.tick() }
+        }
+        timer = pulse
+        RunLoop.main.add(pulse,forMode:.common)
+        desk.checkSpeech()
+        openDesk()
+        refresh()
+    }
+    func applicationShouldHandleReopen(_ sender: NSApplication,hasVisibleWindows flag: Bool) -> Bool {
+        if !desk.meeting.hidden { openDesk() }
+        return true
+    }
+    func applicationWillTerminate(_ notification: Notification) {
+        timer?.invalidate()
+        desk.erase()
+        shortcuts = nil
+    }
+    @objc private func sleeping() {
+        if desk.running || desk.starting { desk.stop(with:"Paused when the Mac went to sleep.") }
+    }
+    @objc private func displayChanged() {
+        if overlay.screen == nil { placeCard() }
+        refresh()
+    }
+    private func placeCard() {
+        guard let bounds = NSScreen.main?.visibleFrame else { return }
+        overlay.setFrameTopLeftPoint(NSPoint(x:bounds.maxX-448,y:bounds.maxY-24))
+    }
+    func refresh() {
+        item?.button?.title = desk.running ? " Cue •" : (desk.meeting.hidden ? " Cue –" : " Cue")
+        item?.button?.toolTip = desk.status
+        guard desk.meeting.visible != nil else {
+            overlay.orderOut(nil)
+            evidence.orderOut(nil)
+            return
+        }
+        if !overlay.isVisible { overlay.orderFrontRegardless() }
+        if desk.proof {
+            if !evidence.isVisible {
+                let f = overlay.frame
+                let bounds = (overlay.screen ?? NSScreen.main)?.visibleFrame ?? .zero
+                let below = f.minY - evidence.frame.height - 8
+                let y = below >= bounds.minY ? below : min(bounds.maxY-evidence.frame.height,f.maxY+8)
+                evidence.setFrameOrigin(NSPoint(x:max(bounds.minX,min(f.minX,bounds.maxX-evidence.frame.width)),y:max(bounds.minY,y)))
+                evidence.orderFrontRegardless()
+            }
+        } else { evidence.orderOut(nil) }
+    }
+    @objc func openDesk() {
+        if desk.meeting.hidden { desk.toggleHidden() }
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+    private func makeMenus() {
+        let main = NSMenu()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle:"Show Cue",action:#selector(openDesk),keyEquivalent:"0").target = self
+        appMenu.addItem(withTitle:"Quit Cue",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+        let appItem = NSMenuItem(); appItem.submenu = appMenu; main.addItem(appItem)
+        let edit = NSMenu(title:"Edit")
+        edit.addItem(withTitle:"Undo",action:Selector(("undo:")),keyEquivalent:"z")
+        edit.addItem(.separator())
+        edit.addItem(withTitle:"Cut",action:#selector(NSText.cut(_:)),keyEquivalent:"x")
+        edit.addItem(withTitle:"Copy",action:#selector(NSText.copy(_:)),keyEquivalent:"c")
+        edit.addItem(withTitle:"Paste",action:#selector(NSText.paste(_:)),keyEquivalent:"v")
+        edit.addItem(withTitle:"Select All",action:#selector(NSText.selectAll(_:)),keyEquivalent:"a")
+        let editItem = NSMenuItem(); editItem.submenu = edit; main.addItem(editItem)
+        NSApp.mainMenu = main
+        item = NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+        item.button?.image = NSImage(systemSymbolName:"quote.opening",accessibilityDescription:"Cue")
+        item.button?.imagePosition = .imageLeading
+        let menu = NSMenu()
+        menu.delegate = self
+        item.menu = menu
+        refresh()
+    }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.addItem(withTitle:desk.status,action:nil,keyEquivalent:"")
+        menu.addItem(.separator())
+        let titles = ["Open Cue","Suggest    ⌃⌥⌘↩","Pause    ⌃⌥⌘P",desk.meeting.hidden ? "Show    ⌃⌥⌘H" : "Hide    ⌃⌥⌘H","Dismiss    ⌃⌥⌘D","Check evidence"]
+        for (index,title) in titles.enumerated() {
+            let option = menu.addItem(withTitle:title,action:#selector(menuAction(_:)),keyEquivalent:"")
+            option.target = self
+            option.tag = index
+        }
+        menu.addItem(.separator())
+        menu.addItem(withTitle:"Quit Cue",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
+    }
+    @objc private func menuAction(_ item: NSMenuItem) { action(item.tag) }
+    func action(_ index: Int) {
+        switch index {
+        case 0: openDesk()
+        case 1: desk.request()
+        case 2: desk.stop()
+        case 3:
+            desk.toggleHidden()
+            if !desk.meeting.hidden && hiddenSetup { window.orderFrontRegardless() }
+        case 4: desk.dismiss()
+        case 5: desk.showProof()
+        default: break
+        }
+    }
+
+    // A launch check runs the real window controller with synthetic state.
+    // It never requests mic, screen, credentials, model access or a network.
+    private func selfCheck() async {
+        let output = URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent(".work/ui")
+        func snapshot(_ target: NSWindow, _ name: String) throws {
+            guard let view = target.contentView else { throw CueError.invalid }
+            view.layoutSubtreeIfNeeded()
+            view.displayIfNeeded()
+            guard let rep = view.bitmapImageRepForCachingDisplay(in:view.bounds) else { throw CueError.invalid }
+            view.cacheDisplay(in:view.bounds,to:rep)
+            guard let bytes = rep.representation(using:.png,properties:[:]) else { throw CueError.invalid }
+            try bytes.write(to:output.appendingPathComponent(name+".png"))
+        }
+        do {
+            try FileManager.default.createDirectory(at:output,withIntermediateDirectories:true)
+            try await Task.sleep(for:.milliseconds(350))
+            try snapshot(window,"setup")
+            let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+            desk.rehearse()
+            let frame = overlay.frame
+            try await Task.sleep(for:.milliseconds(200))
+            guard overlay.isVisible, !overlay.isKeyWindow, desk.meeting.reply?.kind == .answer else { throw CueError.invalid }
+            try snapshot(overlay,"answer")
+            desk.advance()
+            action(5)
+            try await Task.sleep(for:.milliseconds(220))
+            guard overlay.frame == frame, !evidence.isKeyWindow, evidence.isVisible,
+                  desk.meeting.reply?.words == Rehearsal.expected,
+                  front == NSWorkspace.shared.frontmostApplication?.processIdentifier else { throw CueError.stopped }
+            try snapshot(overlay,"correction")
+            try snapshot(evidence,"evidence")
+            try snapshot(window,"rehearsal")
+            action(3)
+            desk.advance()
+            guard !overlay.isVisible, !window.isVisible, !evidence.isVisible else { throw CueError.blocked }
+            action(3)
+            guard desk.meeting.visible?.kind == .clarify, overlay.isVisible else { throw CueError.invalidResponse }
+            try await Task.sleep(for:.milliseconds(120))
+            try snapshot(overlay,"conflict")
+            action(4)
+            guard !overlay.isVisible else { throw CueError.invalid }
+            action(2)
+            desk.erase()
+            guard desk.meeting.paused, desk.meeting.turns.isEmpty else { throw CueError.invalid }
+            print("PASS · launch, focus, fixed panel, proof, correction, hide through conflict, restore, dismiss, pause, clear")
+            exit(EXIT_SUCCESS)
+        } catch {
+            print("FAIL · \(error.localizedDescription)")
+            exit(EXIT_FAILURE)
+        }
+    }
+}
+
+private final class Hotkeys {
+    private var handler: EventHandlerRef?
+    private var refs = [EventHotKeyRef]()
+    private let pressed: @MainActor (Int) -> Void
+    private(set) var unavailable = [String]()
+    init(pressed: @escaping @MainActor (Int) -> Void) {
+        self.pressed = pressed
+        var eventType = EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
+        let status = InstallEventHandler(GetApplicationEventTarget(), { _,event,context in
+            guard let event, let context else { return OSStatus(eventNotHandledErr) }
+            var key = EventHotKeyID()
+            let result = GetEventParameter(event,EventParamName(kEventParamDirectObject),EventParamType(typeEventHotKeyID),
+                                           nil,MemoryLayout<EventHotKeyID>.size,nil,&key)
+            guard result == noErr, key.signature == 0x43756531 else { return OSStatus(eventNotHandledErr) }
+            let hotkeys = Unmanaged<Hotkeys>.fromOpaque(context).takeUnretainedValue()
+            let index = Int(key.id)
+            Task { @MainActor in hotkeys.pressed(index) }
+            return noErr
+        },1,&eventType,Unmanaged.passUnretained(self).toOpaque(),&handler)
+        guard status == noErr else { unavailable = ["all"]; return }
+        for (i,code) in [kVK_Return,kVK_ANSI_P,kVK_ANSI_H,kVK_ANSI_D].enumerated() {
+            var ref: EventHotKeyRef?
+            let key = EventHotKeyID(signature:0x43756531,id:UInt32(i+1))
+            if RegisterEventHotKey(UInt32(code),UInt32(controlKey | optionKey | cmdKey),key,GetApplicationEventTarget(),0,&ref) == noErr, let ref {
+                refs.append(ref)
+            } else { unavailable.append(["Return","P","H","D"][i]) }
+        }
+    }
+    deinit {
+        for ref in refs { UnregisterEventHotKey(ref) }
+        if let handler { RemoveEventHandler(handler) }
+    }
+}
