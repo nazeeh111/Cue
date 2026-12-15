@@ -20,7 +20,7 @@ import Vision
             case "--github":
                 guard args.count == 3 else { throw Failure.missingInput }
                 try await github(args[1],args[2])
-            case "--receiver": try receive(Array(args.dropFirst()))
+            case "--receiver": try await receive(Array(args.dropFirst()))
             case "--apple": print("Verified Apple Intelligence · \(try await ProviderConfig(.apple).verify()) s")
             case "--codex":
                 guard args.count == 2 else { throw Failure.missingInput }
@@ -33,7 +33,8 @@ import Vision
             default: throw Failure.missingInput
             }
         } catch {
-            let reason = (error as? Failure)?.rawValue ?? (error as? CueError)?.rawValue ?? "Cannot complete this check."
+            let code = (error as NSError).code
+            let reason = (error as? Failure)?.rawValue ?? (error as? CueError)?.rawValue ?? "Could not complete check (\((error as NSError).domain) \(code))."
             FileHandle.standardError.write(Data("Check failed · \(reason)\n".utf8))
             exit(EXIT_FAILURE)
         }
@@ -164,12 +165,19 @@ import Vision
         try replay(file:output)
     }
 
-    static func receive(_ files: [String]) throws {
+    static func receive(_ files: [String]) async throws {
         guard files.count >= 2 else { throw Failure.missingInput }
         for (i,path) in files.enumerated() {
             let req = VNRecognizeTextRequest()
             req.recognitionLevel = .accurate
-            try VNImageRequestHandler(url:URL(fileURLWithPath:path)).perform([req])
+            let url = URL(fileURLWithPath:path)
+            if url.pathExtension == "mov" {
+                let generator = AVAssetImageGenerator(asset:AVURLAsset(url:url))
+                let decoded = try await generator.image(at:CMTime(seconds:0.6,preferredTimescale:600))
+                try VNImageRequestHandler(cgImage:decoded.image).perform([req])
+            } else {
+                try VNImageRequestHandler(url:url).perform([req])
+            }
             let content = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator:" ").lowercased()
             let overlay = content.contains("search index") || content.contains("monday")
             let slide = content.contains("orchard") && content.contains("quarterly")

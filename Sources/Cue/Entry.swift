@@ -229,6 +229,9 @@ private final class FloatingCard: NSPanel {
             try snapshot(overlay,"correction")
             try snapshot(evidence,"evidence")
             try snapshot(window,"rehearsal")
+            if CommandLine.arguments.contains("--share-probe") {
+                try await ShareProbe.record(under:overlay,to:output)
+            }
             action(3)
             desk.advance()
             guard !overlay.isVisible, !window.isVisible, !evidence.isVisible else { throw CueError.blocked }
