@@ -164,6 +164,10 @@ struct EditProfile: View {
         }
         .textFieldStyle(.roundedBorder)
         .onChange(of:desk.draft) { _,_ in workReview = [] }
+        .onChange(of:desk.draft.id) { _,_ in
+            answerFilter.wrappedValue = ""
+            editing = nil
+        }
         .onAppear {
             if !loaded {
                 remember = desk.library.profiles.contains(where:{ $0.id == desk.draft.id })
@@ -201,7 +205,7 @@ struct EditProfile: View {
                         .font(.caption).foregroundStyle(.white.opacity(0.78))
                 }
             }.padding(16).frame(maxWidth:.infinity,alignment:.leading).velvet(art:0.48,strength:0.28,radius:14)
-            TextField("Ask about yourself",text:$question,axis:.vertical)
+            TextField("Ask about yourself",text:Binding(get:{ question },set:{ question = $0; preview = nil }),axis:.vertical)
                 .controlSize(.large).lineLimit(1...3).onSubmit { test() }
             HStack {
                 Menu {
@@ -216,6 +220,17 @@ struct EditProfile: View {
                     .menuStyle(.borderlessButton).fixedSize()
                 Spacer()
                 Button("Preview") { test() }.buttonStyle(CueButton(.line)).disabled(question.isEmpty)
+            }
+            if let preview, desk.canChangeProfile, desk.draft.canPrepare(question) {
+                if desk.draft.exactPoint(for:question) != nil {
+                    Button { writeAnswer(question) } label: {
+                        Label("Edit this answer",systemImage:"pencil")
+                    }.buttonStyle(.link)
+                } else if preview.evidence.isEmpty && preview.kind == .clarify && desk.draft.points.count < 100 {
+                    Button { writeAnswer(question) } label: {
+                        Label("Write my answer",systemImage:"plus")
+                    }.buttonStyle(CueButton(.soft,height:35))
+                }
             }
             Divider().padding(.vertical,3)
             VStack(alignment:.leading,spacing:11) {
@@ -298,44 +313,102 @@ struct EditProfile: View {
             Text("Only import material you are allowed to use. Review every claim before saving.").font(.caption).foregroundStyle(.secondary)
         }
     }
+    @State private var answerSearch = ""
+    @State private var matching: Set<UUID>?
+    @FocusState private var editing: UUID?
+    private var answerFilter: Binding<String> {
+        Binding(get:{ answerSearch },set:{ text in
+            answerSearch = text
+            // Retain the filtered IDs while a person edits the matching text.
+            matching = text.isEmpty ? nil : desk.draft.matchingPoints(text)
+        })
+    }
+    private func writeAnswer(_ input: String = "") {
+        guard desk.canChangeProfile else { return }
+        tab = 2
+        answerMessage = ""
+        if let existing = desk.draft.exactPoint(for:input) {
+            answerSearch = input
+            matching = [existing.id]
+            editing = existing.id
+        } else {
+            guard desk.draft.points.count < 100, input.isEmpty || desk.draft.canPrepare(input) else { return }
+            let card = TalkingPoint(input)
+            answerFilter.wrappedValue = ""
+            draft.wrappedValue.points.insert(card,at:0)
+            if !input.isEmpty { editing = card.id }
+        }
+    }
     private var approved: some View {
         VStack(alignment:.leading,spacing:12) {
-            Text("Write one answer in your voice. Use | between question variants. Release claims still require evidence.")
+            Text("Use | between phrasings of the same question. Write your reply as you’d say it.")
                 .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-            HStack {
-                Button("Add a question") { draft.wrappedValue.points.insert(TalkingPoint(),at:0) }
-                Button("Import questions…") { importQuestions() }
+            HStack(spacing:9) {
+                Button("Add a question") { writeAnswer() }
+                Menu("Ideas") {
+                    Button("A challenge") { writeAnswer("Tell me about a challenge you faced.") }
+                    Button("Working with others") { writeAnswer("How do you handle disagreement?") }
+                    Button("A decision") { writeAnswer("What shaped your last decision?") }
+                    Button("What you’re learning") { writeAnswer("What are you learning right now?") }
+                }.menuStyle(.borderlessButton).fixedSize()
                 Spacer()
-                Text("\(desk.draft.points.filter(\.enabled).count) enabled")
-                    .font(.callout).foregroundStyle(.secondary)
+                Button("Import…") { importQuestions() }.help("Import questions and answers for review")
             }.disabled(desk.draft.points.count >= 100)
+            HStack(spacing:8) {
+                if !desk.draft.points.isEmpty {
+                    TextField("Find a question or phrase",text:answerFilter).controlSize(.large)
+                    if !answerSearch.isEmpty {
+                        Button { answerFilter.wrappedValue = "" } label: {
+                            Image(systemName:"xmark.circle.fill")
+                        }.buttonStyle(.plain).accessibilityLabel("Show all answers")
+                    }
+                }
+                Spacer(minLength:2)
+                Text("\(desk.draft.points.filter(\.enabled).count) enabled")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize()
+            }
             DisclosureGroup("Import format") {
                 Text("Use a plain text or Markdown file with adjacent lines. Imported answers stay off until you review and enable them.")
                     .font(.callout).foregroundStyle(.secondary)
                 Text("Q: How do you test a change?\nA: I start with a case we got wrong.\nShort: I check a past mistake.").font(.system(.callout,design:.monospaced))
             }
             if !answerMessage.isEmpty { Text(answerMessage).font(.callout).foregroundStyle(.secondary) }
+            if let matching, matching.isDisjoint(with:desk.draft.points.map(\.id)) {
+                Text("No answers match. Try a shorter phrase or clear the search.")
+                    .font(.callout).foregroundStyle(Color.faint)
+            }
             ForEach(draft.points) { point in
-                VStack(alignment:.leading,spacing:10) {
-                    HStack {
-                        Toggle("Enabled",isOn:point.enabled)
-                        Spacer()
-                        Button("Try it") {
-                            question = point.wrappedValue.question.components(separatedBy:"|").first ?? ""
-                            test()
-                        }
-                        Button("Remove") {
-                            let id = point.wrappedValue.id
-                            draft.wrappedValue.points.removeAll { $0.id == id }
-                        }
-                    }
-                    field("When they ask",prompt:"How do you handle ambiguity?",text:point.question)
-                    field("My answer · up to 178 characters",prompt:"I start by…",text:point.response,multiline:true)
-                    field("Short version · optional",prompt:"One line in your voice",text:point.short)
-                }.padding(16).cueSurface()
+                if matching?.contains(point.wrappedValue.id) != false {
+                    answerEditor(point)
+                }
             }
         }
+    }
 
+    private func answerEditor(_ point: Binding<TalkingPoint>) -> some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Toggle("Enabled",isOn:point.enabled)
+                Spacer()
+                Button("Try it") {
+                    question = point.wrappedValue.question.components(separatedBy:"|").first ?? ""
+                    test()
+                }.disabled(!point.wrappedValue.enabled || point.wrappedValue.response.isEmpty)
+                Button("Remove") {
+                    let id = point.wrappedValue.id
+                    draft.wrappedValue.points.removeAll { $0.id == id }
+                    if desk.draft.points.isEmpty { answerFilter.wrappedValue = "" }
+                }
+            }
+            field("When they ask",prompt:"How do you handle ambiguity?",text:point.question)
+            field("My answer · up to 178 characters",prompt:"I start by…",text:point.response,multiline:true)
+                .focused($editing,equals:point.wrappedValue.id)
+            field("Short version · optional",prompt:"One line in your voice",text:point.short)
+            if let message = desk.draft.issue(with:point.wrappedValue) {
+                Label(message,systemImage:"info.circle").font(.caption).foregroundStyle(Color.amberInk)
+                    .fixedSize(horizontal:false,vertical:true)
+            }
+        }.padding(16).cueSurface()
     }
     private var boundaries: some View {
         VStack(alignment:.leading,spacing:16) {
@@ -364,6 +437,8 @@ struct EditProfile: View {
         preview = nil
         tab = 0
         question = "Tell me about yourself"
+        answerFilter.wrappedValue = ""
+        editing = nil
         importError = ""
         answerMessage = ""
         remember = desk.library.profiles.contains(where:{ $0.id == value.id })
@@ -383,6 +458,7 @@ struct EditProfile: View {
         do {
             let text = try Reading.importText(url,forAnswers:true)
             let items = try desk.draft.importAnswers(text)
+            answerFilter.wrappedValue = ""
             draft.wrappedValue.points.append(contentsOf:items)
             answerMessage = "Added \(items.count) disabled answers. Review each one before enabling it."
         } catch let error as ProfileProblem { answerMessage = error.rawValue }

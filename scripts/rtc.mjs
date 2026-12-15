@@ -1,12 +1,12 @@
 // This diagnostic runs in an isolated browser on the compatibility runner.
 // Only the three synthetic ScreenCaptureKit frames are available to this page.
-let stage = 'start', lastFrame = 0
+let stage = 'start', lastFrame = 0, health = ''
 async function finish(payload) {
   await fetch('complete', {method:'POST',body:JSON.stringify(payload)})
 }
 function report(error) {
   const reason = String(error?.message || error?.name || error).slice(0,100)
-  return finish({error:stage+' · '+reason+' · last media time '+lastFrame})
+  return finish({error:stage+' · '+reason+' · '+lastFrame+'s · '+health})
 }
 const watchdog = setTimeout(() => report('timeout'), 43000)
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
@@ -106,15 +106,24 @@ async function run() {
   ;[positive, direct, relay] = await Promise.all(['card','window','presentation'].map(asset))
   draw()
   stage = 'prepare canvas'
-  const clock = setInterval(draw, 55)
-  const stream = source.canvas.captureStream(18)
+  const stream = source.canvas.captureStream(0)
+  const camera = stream.getVideoTracks()[0]
+  document.body.append(source.canvas)
+  const clock = setInterval(() => { draw(); camera.requestFrame() }, 55)
+  camera.requestFrame()
   const send = new RTCPeerConnection({iceServers:[]})
   const receive = new RTCPeerConnection({iceServers:[]})
-  const remote = streamElement()
+  let reader
+  const diagnostics = setInterval(async () => {
+    const outbound = [...(await send.getStats()).values()].find(row => row.type === 'outbound-rtp')
+    const inbound = [...(await receive.getStats()).values()].find(row => row.type === 'inbound-rtp')
+    health = [send.connectionState,receive.connectionState,'ICE '+receive.iceConnectionState,
+              'sent '+(outbound?.framesEncoded||0),'read '+(inbound?.framesDecoded||0)].join(' ')
+  }, 1000)
   const track = new Promise(resolve => receive.ontrack = event => resolve(event.streams[0]))
   try {
     stage = 'exchange offer'
-    send.addTrack(stream.getVideoTracks()[0],stream)
+    send.addTrack(camera,stream)
     await send.setLocalDescription(await send.createOffer())
     await completeIce(send)
     stage = 'exchange answer'
@@ -126,19 +135,22 @@ async function run() {
       if (receive.connectionState === 'failed') report('peer failed')
     }
     stage = 'receive track'
-    remote.srcObject = await track
-    stage = 'play received track'
-    await remote.play()
+    const incoming = await track
+    const receiverTrack = incoming.getVideoTracks()[0]
+    stage = 'decode receiving track'
+    reader = new MediaStreamTrackProcessor({track:receiverTrack}).readable.getReader()
     const results = []
     for (phase = 0; phase < 3; ++phase) {
       stage = 'stabilize live phase '+phase
       let stable = 0
       while (stable < 3) {
-        await next(remote)
-        stable = read(remote) ? stable + 1 : 0
+        const {value:frame, done} = await reader.read()
+        if (done) throw Error('Receiver stopped')
+        try { stable = read(frame) ? stable + 1 : 0 }
+        finally { frame.close() }
       }
       const live = png()
-      const frames = await record(remote.srcObject)
+      const frames = await record(incoming)
       results.push([live, ...frames])
     }
     stage = 'verify decoded statistics'
@@ -148,7 +160,8 @@ async function run() {
     return {results, decoded:inbound.framesDecoded, codec:stats.get(inbound.codecId)?.mimeType}
   } finally {
     clearInterval(clock)
-    remote.remove()
+    clearInterval(diagnostics)
+    if (reader) await reader.cancel()
     stream.getTracks().forEach(track => track.stop())
     send.close()
     receive.close()

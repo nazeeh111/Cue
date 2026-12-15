@@ -17,6 +17,12 @@ Start with the few things you want to say in this meeting. You control the wordi
 | How do you test a change? | The approved explanation or “I start with a case we got wrong.” |
 | What is the internal forecast? | “Could we take that separately?” The example blocks that topic. |
 
+## Turn a missing answer into your own wording
+
+Ask a question in **Preview**, such as “How do you handle disagreement?” If a personal question has no supporting answer, choose **Write my answer**. Cue opens a card with the question filled in. Type the reply in your own words. An existing match offers **Edit this answer**.
+
+In **Answers**, search across prompts, replies and shorter versions. **Ideas** offers starting questions. **Try it** rehearses an enabled card. A private topic or a question about a release needs different treatment. Keep personal boundaries in place and attach current evidence for status claims. If a caller disputes the credit in a prepared sentence, Cue can ask who handled that work.
+
 ## Set up your own workspace
 
 | Section | Put here | Example of the effect |
@@ -28,7 +34,7 @@ Start with the few things you want to say in this meeting. You control the wordi
 
 Use **My work → Import text or résumé** for a small approved plain-text, Markdown or text-based PDF document. This copies filtered text into the draft. It does not track subsequent edits. Reword résumé bullets with an explicit subject. Choose **Review wording** to see the speaker and status assigned to each recognized line. A line that passed filtering may still be too ambiguous to support a claim. Check each one using Preview.
 
-For a large set of responses, choose **Answers → Import questions** and select a text or Markdown file. [Download a sample format](../Examples/Answers.md). Use adjacent lines like these.
+For a large set of responses, choose **Answers → Import…** and select a text or Markdown file. [Download a sample format](../Examples/Answers.md). Use adjacent lines like these.
 
 ```text
 Q: How do you test a change? | What does your testing process look like?
