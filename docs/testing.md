@@ -26,6 +26,7 @@ swift build --product cue-check -j 2
 .build/debug/cue-check --soak 90
 .build/debug/cue-check --turns
 .build/debug/cue-check --personal
+python3 scripts/check-cycles.py
 ./scripts/package.sh
 python3 scripts/check-package.py .artifacts/latest/Cue-0.1.0-arm64.zip
 git status --short
@@ -102,10 +103,11 @@ The [compatibility workflow](../.github/workflows/compatibility.yml) runs timed 
 
 ```sh
 python3 scripts/long-call.py --minutes 30
+python3 scripts/answer-windows.py --require-batch
 python3 scripts/stream-lab.py
 ```
 
-Use the same WAV with both engines. The first command can be slow. The local recognizers load once each, process 30-second windows of each track and alternate clean and noisy exchanges. Whisper has a sub-30-second input limit. The harness drops only verified trailing zero samples and refuses to discard speech. Use `--engine none` to generate the long fixture without running the additional decoders.
+Use the same WAV with both engines. The optional window answer check splits only at punctuation already present in each long decode. It uses the known order and timing of the seven scripted turns to repeat the file revision test once per distinct transcript. It counts repeats by frequency and reports unsegmented windows separately. It cannot measure endpointing or latency. The optional `--require-batch` flag fails on any missed batch exchange. The independent `check-cycles.py` test replays the measured Apple events and confirms the scorer rejects one missing question even with another complete exchange. The first command can be slow. The local recognizers load once each, process 30-second windows of each track and alternate clean and noisy exchanges. Whisper has a sub-30-second input limit. The harness drops only verified trailing zero samples and refuses to discard speech. Use `--engine none` to generate the long fixture without running the additional decoders.
 
 Open **Cue Stream Lab.app** and click **Run continuous comparison**. Apple’s two analyzers stay alive for the entire file. This path has no turn boundaries. After completion, run the commands below using a single completed run in the lab folder. For multiple runs, pass the run ID to the scoring script and use its matching file.
 
@@ -114,7 +116,7 @@ python3 scripts/score-stream.py
 .build/debug/cue-check --continuous .work/native-stream/*.cycles.json
 ```
 
-The speech stage uses the uninterrupted stream. The decision replay resets context between repeated exchanges to avoid answering from an earlier copy. It scores both the fixture’s known remote speaker and an unidentified call mix. The latter should keep a dispute open. The separate `--soak 90` test retains rolling memory over 90 minutes of simulated timestamps with distinct project identifiers. Neither procedure proves uninterrupted hardware capture.
+The speech stage uses the uninterrupted stream. The decision replay resets context between repeated exchanges to avoid answering from an earlier copy. It prints all four conditions before failing a missing final, an overlap count other than three in any exchange, a missed decision or a false retraction. It scores both the fixture’s known remote speaker and an unidentified call mix. The latter should keep a dispute open. The separate `--soak 90` test retains rolling memory over 90 minutes of simulated timestamps with distinct project identifiers. Neither procedure proves uninterrupted hardware capture.
 
 ## Screen sharing
 
@@ -131,11 +133,11 @@ python3 scripts/window-check.py --share-probe
 python3 scripts/window-check.py --through-presenter
 ```
 
-The diagnostic controls only its own test windows. The separate `cue-check` executable inspects the received frames. Review the individual receiver steps in [the compatibility workflow](../.github/workflows/compatibility.yml). A skipped, failed or unavailable step leaves that mode unverified even if the rest of the workflow passed.
+The diagnostic controls only its own test windows. The separate `cue-check` executable inspects the received frames. Review the individual receiver steps in [the compatibility workflow](../.github/workflows/compatibility.yml). The status step requires both ScreenCaptureKit checks and the WebRTC receiver to succeed. A skipped or failed mode stays unverified.
 
 ### WebRTC receiver
 
-On a disposable GitHub-hosted Mac, the compatibility workflow passes the synthetic ScreenCaptureKit images **and recordings** to [two aiortc peers](../scripts/rtc_call.py). [aiortc](https://aiortc.readthedocs.io/en/latest/api.html), PyAV and Pillow run in a temporary test environment. They are not app dependencies. With no external signaling, STUN or TURN server, the sender transmits VP8 video to a second peer on the same machine. Corner markers separate the visible control, the direct window and Presentation, as well as still and movie inputs.
+On a disposable GitHub-hosted Mac, the compatibility workflow passes the synthetic ScreenCaptureKit images **and recordings** to [two aiortc peers](../scripts/rtc_call.py). [aiortc](https://aiortc.readthedocs.io/en/latest/api.html), PyAV and Pillow run in a temporary test environment with [pinned wheel hashes for the arm64 runner](../scripts/rtc-requirements.txt). They are not app dependencies. With no external signaling, STUN or TURN server, the sender transmits VP8 video to a second peer on the same machine. Corner markers separate the visible control, the direct window and Presentation, as well as still and movie inputs.
 
 For each phase the receiving peer collects live video, writes 30 decoded frames to a lossless recording and reopens it. Three samples from different playback times and one live still go to the [test driver](../scripts/rtc-check.py). It checks each mode with a live and a recorded positive control. It then inserts a visible control into the final video sample and requires the same checker to reject it.
 

@@ -15,8 +15,8 @@ private extension Reply {
         }
         var string = AttributedString(line)
         if kind == .correction {
-            for citation in evidence where !prior.contains(citation) {
-                if let range = string.range(of:citation.quote) { string[range].foregroundColor = tone }
+            for clause in emphasis {
+                if let range = string.range(of:clause) { string[range].foregroundColor = tone }
             }
         }
         return string

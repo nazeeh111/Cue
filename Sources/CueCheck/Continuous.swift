@@ -23,6 +23,7 @@ extension Check {
         guard (2...240).contains(cycles.count), cycles.count % 2 == 0 else { throw Failure.badReplay }
         let firstLine = Rehearsal.contribution + " " + Rehearsal.first
         let expected = Rehearsal.expected
+        var passed = true
         for singleCaller in [true,false] {
             for noisy in [false,true] {
                 let group = cycles.filter { $0.noise == noisy }
@@ -83,6 +84,7 @@ extension Check {
                     changes += m.changes
                     suppressed += m.suppressed
                     overlaps += m.interruptions
+                    if sample.heard.count != 7 || m.interruptions != 3 { passed = false }
                 }
                 latencies.sort()
                 func percentile(_ p: Double) -> String {
@@ -93,9 +95,13 @@ extension Check {
                 print("Initial \(initial) · note correction \(revised) · dispute \(conflicts) · spoken correction \(selfFixes) · export \(exports)")
                 print("Overlaps \(overlaps) · visible changes \(changes) · suppressed \(suppressed) · superseded Friday \(wrongAnswers)")
                 print("First grounded line in audio time + decision · n \(latencies.count) · median \(percentile(0.5)) ms · p95 \(percentile(0.95)) ms")
-                guard wrongAnswers == 0, initial > 0, revised > 0, !group.isEmpty,
-                      singleCaller || selfFixes == 0 else { throw Failure.mismatch }
+                let n = group.count
+                if n != cycles.count / 2 || wrongAnswers != 0 || initial != n || revised != n ||
+                    conflicts != n || selfFixes != (singleCaller ? n : 0) || exports != n { passed = false }
             }
         }
+        // Report every condition even when one fails. A single successful
+        // exchange must not mask a missed question or a stale revision.
+        if !passed { throw Failure.mismatch }
     }
 }

@@ -80,6 +80,7 @@ import Vision
                     item.questionToFrameMS = ms(end,appeared)
                 }
                 if reply.words == Rehearsal.expected && reply.kind == .correction, let changed = revision {
+                    guard reply.emphasis == [Rehearsal.revision] else { throw CueError.invalidResponse }
                     if item.caughtConflict { item.recovered = true }
                     else if item.updateToFrameMS == nil {
                         item.updateToFrameMS = ms(changed,appeared)
@@ -125,7 +126,8 @@ import Vision
             for (index,url) in files.enumerated() {
                 let text = try await readFrame(url)
                 let words = [["index","friday"],["index","monday"],["confirm"],["index","monday"],["export","panel"]]
-                item.visible.append(index < words.count && words[index].allSatisfy { text.contains($0) })
+                let retired = index > 0 && text.contains("friday")
+                item.visible.append(!retired && index < words.count && words[index].allSatisfy { text.contains($0) })
             }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted,.sortedKeys]

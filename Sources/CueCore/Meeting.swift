@@ -130,6 +130,7 @@ public struct Meeting {
             expired.forEach { turnDates[$0] = nil }
             spoken.removeAll { expired.contains($0.citation.revision) }
             turns.removeAll { expired.contains($0.id) }
+            markOverlaps(keepTotal:true)
             if let r = reply, (r.evidence + r.prior).contains(where:{ expired.contains($0.revision) }) { dismiss(at:date) }
         }
         if date.timeIntervalSince(askedAt) >= min(retention,90) && question != nil { dismiss(at:date) }
@@ -169,6 +170,28 @@ public struct Meeting {
         removedAt.insert(Safety.digest(Data(key.utf8)))
     }
 
+    /// A long turn may arrive after both its neighbors. Sweep by start time
+    /// and count each later start once, independent of final delivery order.
+    /// When the retention window rolls, keep the aggregate without old text.
+    private mutating func markOverlaps(keepTotal: Bool = false) {
+        if !keepTotal {
+            turns.sort { a,b in a.start == b.start ? a.id < b.id : a.start < b.start }
+        }
+        var live = [Int]()
+        for i in turns.indices {
+            let turn = turns[i]
+            live.removeAll { turns[$0].end - turn.start <= 0.12 }
+            let marked = turn.end - turn.start > 0.12 && live.contains { j in
+                turns[j].channel != turn.channel || turns[j].speaker != turn.speaker
+            }
+            if turn.interruption != marked {
+                if !keepTotal { interruptions += marked ? 1 : -1 }
+                turns[i].interruption = marked
+            }
+            live.append(i)
+        }
+    }
+
     public mutating func ingest(_ incoming: Turn, at date: Date = Date()) {
         guard !paused, incoming.channel.isSpeech, incoming.start.isFinite, incoming.end.isFinite,
               incoming.start >= 0, incoming.end >= incoming.start,
@@ -191,8 +214,22 @@ public struct Meeting {
         turn.text = clean
         if let existing = turns.firstIndex(where: { $0.id == turn.id }) {
             let prior = turns[existing]
-            guard !prior.edited, prior.text.words != turn.text.words || prior.speaker != turn.speaker ||
-                    prior.channel != turn.channel else { suppressed += 1; return }
+            guard !prior.edited else { suppressed += 1; return }
+            if prior.text.words == turn.text.words && prior.speaker == turn.speaker && prior.channel == turn.channel {
+                // A timestamp adjustment can change overlap markers without
+                // invalidating the sentence a person is currently reading.
+                if prior.start != turn.start || prior.end != turn.end {
+                    turns[existing].start = turn.start
+                    turns[existing].end = turn.end
+                    markOverlaps()
+                    if prior.start != turn.start {
+                        rebuildSpeech()
+                        reconcile(at:date)
+                    }
+                }
+                suppressed += 1
+                return
+            }
             // Streaming revisions have the same identity. A revision is not a
             // second interruption and must not renew the retention deadline.
             updateTurn(existing,with:turn,at:date)
@@ -201,20 +238,13 @@ public struct Meeting {
         if turns.suffix(16).contains(where: {
             abs($0.start - turn.start) < 2 && $0.text.words == turn.text.words
         }) { suppressed += 1; return }
-        if let i = turns.indices.reversed().first(where: {
-            let other = turns[$0]
-            return (turn.channel != other.channel || turn.speaker != other.speaker)
-                && min(turn.end,other.end) - max(turn.start,other.start) > 0.12
-        }) {
-            if turn.start >= turns[i].start { turn.interruption = true }
-            else { turns[i].interruption = true }
-            interruptions += 1
-        }
+        turn.interruption = false
         turns.append(turn)
-        turns.sort { $0.start < $1.start }
+        markOverlaps()
         turnDates[turn.id] = date
         if turns.count > 600 {
             let oldest = turns.removeFirst()
+            markOverlaps(keepTotal:true)
             turnDates[oldest.id] = nil
             spoken.removeAll { $0.citation.revision == oldest.id }
             if let r = reply, (r.prior+r.evidence).contains(where: { $0.revision == oldest.id }) { dismiss(at:date) }
@@ -277,6 +307,7 @@ public struct Meeting {
         var corrected = updated
         corrected.interruption = original.interruption
         turns[index] = corrected
+        markOverlaps()
         rebuildSpeech()
         if waiting { pending = nil }
         if wasQuestion { dismiss(at:date) }
@@ -310,7 +341,9 @@ public struct Meeting {
     public mutating func forgetTurn(_ id: String,at date: Date = Date()) {
         guard turnDates.removeValue(forKey:id) != nil else { return }
         discarded.insert(Safety.digest(Data(id.utf8)))
+        if turns.contains(where:{ $0.id == id && $0.interruption }) { interruptions -= 1 }
         turns.removeAll { $0.id == id }
+        markOverlaps()
         rebuildSpeech()
         dismiss(at:date)
     }
@@ -392,6 +425,16 @@ public struct Meeting {
         changes += 1
         reply = Reply(words:revised.words,kind:revised.kind == .clarify ? .clarify : .correction,
                       evidence:revised.evidence,question:q,prior:old.evidence.filter { $0.origin != .screen })
+        if revised.kind == .answer {
+            // After a clarification, a previously omitted personal clause is
+            // unchanged. Emphasize only the speaker's actual correction.
+            let clauses: [String] = claims.compactMap { claim in
+                guard revised.evidence.contains(claim.citation), revised.words.contains(claim.spoken),
+                      old.kind == .clarify ? claim.corrects : !old.words.contains(claim.spoken) else { return nil }
+                return claim.spoken
+            }
+            reply?.emphasis = clauses
+        }
         nextUpdate = date.addingTimeInterval(readingInterval)
     }
 

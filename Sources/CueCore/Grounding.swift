@@ -10,6 +10,9 @@ public struct Reply: Sendable, Equatable {
     public let evidence: [Citation]
     public let question: String
     public var prior: [Citation] = []
+    /// Current spoken clauses to emphasize. A citation can contain a preface
+    /// such as “Correction” which should never change the display matching.
+    public internal(set) var emphasis: [String] = []
     public var signature: String { words.words.joined(separator: " ") }
     public var header: String {
         switch kind {
@@ -92,7 +95,7 @@ public enum Grounding {
     }
 
     private static let clause = try! NSRegularExpression(
-        pattern: #"(?i)^(?:(.+?)\s+)?((?:did not|didn't|won't|will not) (?:ship|deploy|release|launch)|(?:has not|hasn't|have not|haven't|never) (?:shipped|deployed|released|launched)|is not live|is on hold|blocked|paused|rolled back|cancelled|canceled|delayed|(?:only )?(?:plans? to|planned to|is planning to|are planning to|am planning to|aims? to|intends? to|expects? to|wants? to|will|might|may|would|could|should|is scheduled to|is planned for|is targeting|is due|targeting|is planned|is scheduled)|(?:(?<=we )|(?<=i )|(?<=they ))(?:ship|release|deploy|launch|go live)|ships|releases|deploys|launches|goes live|shipped|released|went live|launched|deployed|is live|built|developed|created|tested|implemented|completed|fixed|designed|wrote|led|reviewed|merged|added|authored|integrated|owned|prepared|prototyped|improved|reduced|increased|delivered|documented|maintained|worked on|decided|agreed|approved|chose|costs|requires|is|are|was|has|uses|needs|owns)\b(.*)$"#)
+        pattern: #"(?i)^(?:(.+?)\s+)?((?:did not|didn't|won't|will not) (?:ship|deploy|release|launch)|(?:has not|hasn't|have not|haven't|never) (?:shipped|deployed|released|launched)|is not live|is on hold|blocked|paused|rolled back|cancelled|canceled|delayed|(?:only )?(?:plans? to|planned to|is planning to|are planning to|am planning to|aims? to|intends? to|expects? to|wants? to|will|might|may|would|could|should|is scheduled to|is planned for|is targeting|is due|targeting|is planned|is scheduled)|(?:(?<=we )|(?<=i )|(?<=they )|(?<=team ))(?:ship|release|deploy|launch|go live)|ships|releases|deploys|launches|goes live|shipped|released|went live|launched|deployed|is live|built|developed|created|tested|implemented|completed|fixed|designed|wrote|led|reviewed|merged|added|authored|integrated|owned|prepared|prototyped|improved|reduced|increased|delivered|documented|maintained|worked on|decided|agreed|approved|chose|costs|requires|is|are|was|has|uses|needs|owns)\b(.*)$"#)
     private static let contributions = Set("built developed created tested implemented completed fixed designed wrote led reviewed merged added authored integrated owned prepared prototyped improved reduced increased delivered documented maintained".words + ["worked on"])
     private static let shipped: Set<String> = ["shipped","released","went live","launched","deployed","is live"]
     private static let facts: Set<String> = ["decided","agreed","approved","chose","costs","requires","is","are","was","has","uses","needs","owns"]
@@ -203,7 +206,11 @@ public enum Grounding {
             let noProductionProof = !when.isDisjoint(with:["staging","sandbox","demo","localhost","preproduction","preview"]) ||
                 tail.lowercased().contains("rolled back") || tail.lowercased().contains("rolled it back") ||
                 tail.lowercased().contains("not in production")
-            if shipped.contains(verb) && (later || noProductionProof) || projected && earlier ||
+            // Some recognizers drop the final sound in “the team shipped”.
+            // The base form can warn of a conflict but never certify a date.
+            let missingEnding = actor.words.last == "team" &&
+                ["ship","release","deploy","launch","go live"].contains(verb)
+            if missingEnding || shipped.contains(verb) && (later || noProductionProof) || projected && earlier ||
                present && when.isDisjoint(with:dates) && !later && !when.contains("today") {
                 // Preserve every word. An inconsistent tense can be a recognition error.
                 stage = .uncertain

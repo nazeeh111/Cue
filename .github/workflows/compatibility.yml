@@ -58,6 +58,7 @@ jobs:
           .build/debug/cue-check --soak 90
           .build/debug/cue-check --turns
           .build/debug/cue-check --personal
+          python3 scripts/check-cycles.py
           for corpus in Examples/Questions.tsv Examples/Continuous.tsv; do
             summary=$(.build/debug/cue-check --detect "$corpus" | tail -1)
             echo "::notice::$corpus · $summary"
@@ -112,16 +113,10 @@ jobs:
         timeout-minutes: 5
         run: |
           python3 -m venv .work/rtc-env
-          if ! .work/rtc-env/bin/python -m pip install --only-binary=:all: --no-cache-dir --report .work/wheels.json aiortc==1.17.2 Pillow==12.2.0 2> .work/dependency-error; then
+          if ! .work/rtc-env/bin/python -m pip install --only-binary=:all: --no-cache-dir --require-hashes -r scripts/rtc-requirements.txt 2> .work/dependency-error; then
             echo "::error::Video test dependency unavailable · $(tail -1 .work/dependency-error)"
             exit 1
           fi
-          python3 - <<'PY'
-          import json
-          rows = json.load(open(".work/wheels.json"))["install"]
-          packages = [item["metadata"]["name"]+"=="+item["metadata"]["version"]+" --hash=sha256:"+item["download_info"]["archive_info"]["hashes"]["sha256"] for item in rows]
-          print("::notice::Video dependencies · "+"|".join(sorted(packages)))
-          PY
           .work/rtc-env/bin/python scripts/rtc-check.py
       - name: Check experimental Chrome connection
         if: github.event_name == 'workflow_dispatch' && inputs.browser && steps.receiver.outcome == 'success' && steps.presentation.outcome == 'success'
@@ -146,7 +141,12 @@ jobs:
         run: python3 scripts/hosted-replay.py
       - name: Record receiver status
         if: always()
-        run: echo "ScreenCaptureKit receiver check — ${{ steps.receiver.outcome }}. Presentation window — ${{ steps.presentation.outcome }}. WebRTC — ${{ steps.rtc.outcome }}. A skipped or failed result leaves that test unverified." >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "ScreenCaptureKit receiver check — ${{ steps.receiver.outcome }}. Presentation window — ${{ steps.presentation.outcome }}. WebRTC — ${{ steps.rtc.outcome }}." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${{ steps.receiver.outcome }}" != success || "${{ steps.presentation.outcome }}" != success || "${{ steps.rtc.outcome }}" != success ]]; then
+            echo "::error::Receiver evidence is incomplete. Check the individual capture and recording steps."
+            exit 1
+          fi
       - name: Retain synthetic views only
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
