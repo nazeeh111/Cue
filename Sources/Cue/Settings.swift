@@ -8,6 +8,7 @@ struct SourcesView: View {
     @State private var file = ""
     @State private var sha = ""
     @State private var key = false
+    @State private var history = false
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Text("Select only what this meeting needs. Cue reads one Markdown file at a time and keeps the selection until you clear or quit.").foregroundStyle(.secondary)
@@ -18,19 +19,31 @@ struct SourcesView: View {
                     .help("Check local notes every 5 seconds and GitHub every 2 minutes while visible and active")
             }
             Divider()
-            Text("GitHub revision").font(.headline)
+            HStack {
+                Text("GitHub").font(.headline)
+                Spacer()
+                Picker("Evidence",selection:$history) {
+                    Text("Markdown").tag(false)
+                    Text("Commit titles").tag(true)
+                }.pickerStyle(.segmented).fixedSize()
+            }
             TextField("Owner/repository",text:$repo)
-            TextField("Markdown path, e.g. Examples/Rollout.md",text:$file)
+            if !history { TextField("Markdown path, e.g. Examples/Rollout.md",text:$file) }
+            else { Text("Uses up to 12 commit titles. Personal credit requires an exact author login match to the handle in My profile. Commits never prove deployment.").font(.callout).foregroundStyle(.secondary) }
             HStack {
                 TextField("Optional full commit SHA",text:$sha)
                 Toggle("Use saved token",isOn:$key)
                 Button("Add") {
                     do {
-                        let git = try GitHubSource(repo:repo,file:file,ref:sha)
-                        desk.add(.remote(git,key))
+                        if history {
+                            desk.add(.history(try CommitFeed(repo:repo,ref:sha,login:desk.identity?.handle ?? ""),key))
+                        } else {
+                            let git = try GitHubSource(repo:repo,file:file,ref:sha)
+                            desk.add(.remote(git,key))
+                        }
                         repo = ""; file = ""; sha = ""
                     } catch { desk.message = CueError.message(error) }
-                }.disabled(repo.isEmpty || file.isEmpty || desk.entries.count >= 8)
+                }.disabled(repo.isEmpty || (!history && file.isEmpty) || desk.entries.count >= 8)
             }
             Text("Leave the SHA blank to follow the default branch. Private files require a token with read-only Contents access.").font(.callout).foregroundStyle(.secondary)
             Divider()
@@ -85,6 +98,7 @@ struct KeyField: View {
             if service == .github {
                 for item in desk.entries {
                     if case .remote(_,true) = item { desk.remove(item.key) }
+                    if case .history(_,true) = item { desk.remove(item.key) }
                 }
             }
             if service == .streaming && desk.consent.engine == .deepgram && !desk.stopped {

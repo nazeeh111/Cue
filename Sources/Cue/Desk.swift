@@ -26,21 +26,28 @@ enum Page: String, CaseIterable {
 enum SourceChoice: Equatable {
     case note(URL)
     case remote(GitHubSource,Bool)
+    case history(CommitFeed,Bool)
     var key: String {
         switch self {
         case .note(let url): url.path
         case .remote(let source,_): source.key
+        case .history(let feed,_): feed.key
         }
     }
     var label: String {
         switch self {
         case .note(let url): url.lastPathComponent
         case .remote(let source,_): "\(source.repo)/\(source.file)"
+        case .history(let feed,_): "\(feed.repo) · commits"
         }
     }
     func load() async throws -> CueCore.Document {
         switch self {
         case .note(let url): return try NoteReader.load(url)
+        case .history(let feed,let useKey):
+            let key = useKey ? try Credential.github.read() : nil
+            if useKey && key == nil { throw CueError.credentials }
+            return try await feed.load(token:key)
         case .remote(let source,let useKey):
             let key = useKey ? try Credential.github.read() : nil
             if useKey && key == nil { throw CueError.credentials }
@@ -182,7 +189,7 @@ enum SourceChoice: Equatable {
         if sync && !isDemo && !meeting.paused && !meeting.hidden {
             for entry in entries {
                 let interval: Int
-                switch entry { case .note: interval = 5; case .remote: interval = 120 }
+                switch entry { case .note: interval = 5; case .remote,.history: interval = 120 }
                 if syncTick % interval == 0 && refreshWork[entry.key] == nil { refresh(entry) }
             }
         }
@@ -311,10 +318,10 @@ enum SourceChoice: Equatable {
         if hide { stopFeed(); snapshot.cancel(); speech.stopSpeaking(at:.immediate); stopRefresh(); hideAll() }
         updateWindows()
     }
-    func request() {
+    func request(_ action: QuickAction = .answer) {
         guard !meeting.paused, !meeting.hidden else { return }
         let previous = meeting.generation
-        meeting.hotkey()
+        meeting.perform(action)
         changed(from:previous)
     }
     func ask() {

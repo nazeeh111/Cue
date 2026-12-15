@@ -39,6 +39,8 @@ jobs:
         continue-on-error: true
         run: python3 scripts/window-check.py --share-probe
       - name: Verify public revision pair
+        env:
+          CUE_CI_GITHUB_TOKEN: ${{ github.token }}
         if: always() && github.repository == 'nazeeh111/Cue' && github.event_name != 'pull_request'
         run: |
           .build/debug/cue-check --github 0be9081d39e200cad96ff3de3276d76673e0c525 9aa0556322fcfe1cd8f9b8d0e12863445ed3a522 2> .verification-error || {

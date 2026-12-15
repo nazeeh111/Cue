@@ -42,7 +42,7 @@ public enum Grounding {
         "designed","deliver","delivered","complete","completed","change","changes","changed","contribute","contributed",
         "still","only","go","live","deploy","deployed","launch","launched","ready","result","results","correction",
         "latest","so","any","really","not","don","t","s","please","production","made","make","write","wrote",
-        "i","mine","an","a","test","tested","testing","review","reviewed","own","manage","prepare","document","lead","merge","add","fix","going","move","moved","can","target","targeting","schedule","scheduled","date","think","could","from","out",
+        "i","mine","an","a","test","tested","testing","review","reviewed","own","manage","prepare","document","lead","merge","add","fix","far","doing","lately","really","author","authored","recent","recently","pull","request","commits","going","move","moved","can","target","targeting","schedule","scheduled","date","think","could","from","out",
         "well","everyone","thanks","also","give","explain","progress","doing","next","last","week","month","up","went"
     ]
     private static let dates: Set<String> = [
@@ -72,6 +72,13 @@ public enum Grounding {
 
     public static func parse(_ citation: Citation, name: String) -> [Claim] {
         guard let raw = Safety.clean(citation.quote) else { return [] }
+        if let author = citation.author {
+            guard author == .personal else { return [] }
+            let title = raw.trimmingCharacters(in:CharacterSet(charactersIn:" ."))
+            let terms = topics(title,name:name).union(["commit","change"])
+            return [Claim(owner:.personal,stage:.contribution,spoken:"I authored the change “\(title)”.",
+                          citation:citation,topic:terms,corrects:false,qualifiers:[],action:"authored")]
+        }
         let normalized = raw.replacingOccurrences(of:"’",with:"'").replacingOccurrences(of:"‘",with:"'")
             .replacingOccurrences(of:#"(?i)^correction\.\s+"#,with:"Correction, ",options:.regularExpression)
             .replacingOccurrences(of:#"(?i)\b(we|i|they)'ve\s+"#,with:"$1 ",options:.regularExpression)
@@ -174,7 +181,7 @@ public enum Grounding {
             !words.isDisjoint(with: Set(name.words))
         let wantsStatus = !words.isDisjoint(with: ["shipped","ship","release","released","live","production","deploy","launch","status","plan","planned","when","out","progress","update"])
         let verbs = ["build":"built","test":"tested","design":"designed","write":"wrote","implement":"implemented",
-                     "review":"reviewed","merge":"merged","prepare":"prepared","fix":"fixed","add":"added","lead":"led","own":"owned"]
+                     "review":"reviewed","merge":"merged","author":"authored","commit":"authored","prepare":"prepared","fix":"fixed","add":"added","lead":"led","own":"owned"]
         let requested = Set(words.compactMap { verbs[$0] ?? (contributions.contains($0) ? $0 : nil) })
         let usable = claims.filter { c in
             asked.isEmpty || asked.isSubset(of:c.topic)

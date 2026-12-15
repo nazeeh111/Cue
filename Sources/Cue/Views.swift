@@ -170,7 +170,21 @@ struct RootView: View {
                 HStack(spacing:8) {
                     CueMark().frame(width:26,height:26).foregroundStyle(accent)
                     Text("Cue").font(.system(size:24,weight:.semibold))
-                }.padding(.leading,10).padding(.bottom,24)
+                }.padding(.leading,10).padding(.bottom,12)
+                Button { desk.page = .profile } label: {
+                    HStack(spacing:8) {
+                        Text(String((desk.identity?.name ?? desk.name).prefix(1)).uppercased())
+                            .font(.system(size:15,weight:.medium,design:.serif))
+                            .frame(width:28,height:28).background(Color.primary.opacity(0.08),in:Circle())
+                        VStack(alignment:.leading,spacing:2) {
+                            Text(desk.identity?.name ?? desk.name).fontWeight(.medium).lineLimit(1)
+                            Text(desk.identity?.workspace ?? "Set up my profile").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        Spacer()
+                        Image(systemName:"chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }.contentShape(Rectangle())
+                }.buttonStyle(.plain).padding(.horizontal,8).padding(.bottom,12)
+                Divider().padding(.bottom,8)
                 ForEach(Page.allCases,id:\.self) { page in
                     Button { desk.page = page } label: {
                         HStack(spacing:10) {
@@ -179,13 +193,15 @@ struct RootView: View {
                             Spacer()
                             if page == .sources && !desk.meeting.documents.isEmpty { Text("\(desk.meeting.documents.count)").foregroundStyle(.secondary) }
                         }.padding(.horizontal,12).frame(height:36)
-                            .background(desk.page == page ? accent.opacity(0.12) : .clear,in:RoundedRectangle(cornerRadius:8))
+                            .background(desk.page == page ? Color.primary.opacity(0.08) : .clear,in:RoundedRectangle(cornerRadius:8))
                             .contentShape(Rectangle())
                     }.buttonStyle(.plain).foregroundStyle(desk.page == page ? accent : .primary)
                 }
                 Spacer()
                 VStack(alignment:.leading,spacing:10) {
                     Shortcut(name:"Suggest",keys:"⌃⌥⌘↩")
+                    Shortcut(name:"Sources",keys:"⌃⌥⌘E")
+                    Shortcut(name:"Catch up",keys:"⌃⌥⌘B")
                     Shortcut(name:"Pause",keys:"⌃⌥⌘P")
                     Shortcut(name:"Hide / show",keys:"⌃⌥⌘H")
                     Shortcut(name:"Dismiss",keys:"⌃⌥⌘D")
@@ -199,13 +215,13 @@ struct RootView: View {
                             Button("Stop and clear",role:.destructive) { desk.erase() }
                         } message: { Text("Drops conversation, answers and selected sources from memory. Original files and saved keys stay in place.") }
                 }.padding(.horizontal,10).font(.system(size:12)).foregroundStyle(.secondary)
-            }.padding(.horizontal,12).padding(.vertical,24).frame(width:188)
+            }.padding(.horizontal,12).padding(.vertical,24).frame(width:196)
             Divider()
             VStack(alignment:.leading,spacing:0) {
                 HStack {
                     Text(desk.page.rawValue).font(.system(size:23,weight:.semibold))
                     Spacer()
-                    Circle().fill(desk.running ? Color.orange : accent).frame(width:7,height:7)
+                    Circle().fill(desk.running ? Color.orange : (desk.isDemo ? accent : Color.secondary)).frame(width:7,height:7)
                     Text(desk.status).font(.system(size:13,weight:.medium))
                     if desk.running { Text(Timecode.format(Double(desk.elapsed))).monospacedDigit() }
                     if !desk.stopped {
@@ -241,103 +257,6 @@ struct Shortcut: View {
     let name: String
     let keys: String
     var body: some View { HStack { Text(name); Spacer(); Text(keys).monospacedDigit() } }
-}
-
-struct MeetingView: View {
-    @ObservedObject var desk: Desk
-    var body: some View {
-        if desk.isDemo {
-            VStack(alignment:.leading,spacing:12) {
-                Text("Release check · \(desk.demoStep ?? 1) of 3").font(.headline)
-                Text(["","A caller asks about your work and the release.","A newer note changes the release date and status.","A caller contradicts the updated note."][desk.demoStep ?? 1])
-                    .foregroundStyle(.secondary)
-                if let reply = desk.meeting.visible {
-                    CuePanel(desk:desk,embedded:true)
-                    ForEach(Array(reply.evidence.enumerated()),id:\.offset) { _,c in EvidenceRow(citation:c) }
-                    let prior = reply.prior.filter { !reply.evidence.contains($0) }
-                    if let old = prior.last {
-                        Text("Previously").font(.subheadline).foregroundStyle(.secondary)
-                        EvidenceRow(citation:old,historical:true)
-                    }
-                }
-                HStack {
-                    if desk.demoStep != 3 {
-                        Button(desk.demoStep == 1 ? "Apply revised note" : "Add conflicting turn") { desk.advance() }.buttonStyle(.borderedProminent)
-                    } else {
-                        Button("Replay") { desk.stop(); desk.rehearse() }
-                    }
-                    Button("Show evidence") { desk.showProof() }.disabled(desk.meeting.visible == nil)
-                }
-            }
-        } else if desk.stopped {
-            if desk.entries.isEmpty && desk.meeting.turns.isEmpty && desk.meeting.documents.isEmpty {
-                HStack(spacing:12) {
-                    CueMark().frame(width:28,height:28).foregroundStyle(Color.pine)
-                    VStack(alignment:.leading,spacing:4) {
-                        Text("Try a live correction").font(.headline)
-                        Text("A sample call and a revised release note.").font(.callout).foregroundStyle(.secondary)
-                        Toggle("Play synthetic voices",isOn:$desk.voiceExample).font(.callout).controlSize(.small)
-                    }
-                    Spacer()
-                    Button("Rehearse") { desk.rehearse() }.controlSize(.large).buttonStyle(.borderedProminent)
-                }.padding(.vertical,4)
-                Divider()
-            }
-            HStack(spacing:20) {
-                Toggle("Microphone",isOn:$desk.consent.mic).onChange(of:desk.consent.mic) { _,_ in desk.consent.confirmed = false; desk.consent.sendAudio = false }
-                Toggle("System audio",isOn:$desk.consent.system).onChange(of:desk.consent.system) { _,_ in desk.consent.confirmed = false; desk.consent.sendAudio = false }
-                Spacer()
-                Picker("Transcription",selection:$desk.consent.engine) {
-                    ForEach(Transcription.allCases,id:\.self) { item in Text(item.rawValue).tag(item) }
-                }.labelsHidden().fixedSize().onChange(of:desk.consent.engine) { _,_ in desk.consent.sendAudio = false; desk.consent.confirmed = false }
-            }
-            if desk.consent.engine == .apple && !desk.hasSpeech {
-                HStack {
-                    Text("English speech model required").foregroundStyle(.secondary)
-                    Spacer()
-                    Button(desk.installing ? "Installing…" : "Install English model") { desk.installSpeech() }.disabled(desk.installing)
-                }
-            }
-            if desk.consent.engine == .deepgram {
-                Toggle("Send selected audio to Deepgram for transcription. Usage may be billed.",isOn:$desk.consent.sendAudio)
-                Button("Set up streaming key") { desk.page = .settings }.buttonStyle(.link)
-            }
-            HStack {
-                Picker("Pause after",selection:$desk.consent.limitMinutes) {
-                    ForEach([15,30,60,90,120,180],id:\.self) { n in Text("\(n) min").tag(n) }
-                }
-                Picker("Keep turns",selection:$desk.meeting.retention) {
-                    ForEach([5,15,30,60,120],id:\.self) { n in Text("\(n) min").tag(Double(n*60)) }
-                }
-            }
-            VStack(alignment:.leading,spacing:8) {
-                Toggle("Everyone has agreed to these inputs and any enabled sharing.",isOn:$desk.consent.confirmed)
-                Text("System audio includes other apps. Cue keeps turns in memory and saves no audio. Use headphones to reduce echo.").font(.callout).foregroundStyle(.secondary)
-            }
-            HStack {
-                Button("Start listening") { desk.start() }.buttonStyle(.borderedProminent).controlSize(.large)
-                    .disabled((try? desk.consent.validate()) == nil || (desk.consent.engine == .apple && !desk.hasSpeech))
-                Toggle("Suggest automatically",isOn:$desk.meeting.automatic).toggleStyle(.switch).controlSize(.small)
-            }
-        } else {
-            VStack(alignment:.leading,spacing:12) {
-                Text(desk.starting ? "Waiting for selected inputs…" : "Listening for questions").font(.headline)
-                Text([desk.consent.mic ? "Microphone" : nil,desk.consent.system ? "System audio" : nil,desk.consent.engine.rawValue].compactMap{$0}.joined(separator:" · "))
-                Toggle("Suggest automatically",isOn:$desk.meeting.automatic)
-                Button("Suggest now") { desk.request() }
-                ConversationView(desk:desk,limit:3)
-            }
-        }
-        if !desk.isDemo {
-            Divider()
-            HStack {
-                TextField("Ask about a selected source or this call",text:$desk.typedQuestion).textFieldStyle(.roundedBorder).onSubmit { desk.ask() }
-                Button("Ask") { desk.ask() }.disabled(desk.typedQuestion.isEmpty)
-            }
-        }
-        Label("Share one window or lock Cue before sharing a display. Check what the receiver sees.",systemImage:"rectangle.on.rectangle")
-            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
-    }
 }
 
 struct ConversationView: View {

@@ -21,6 +21,7 @@ public struct Meeting {
     public private(set) var holding = false
     public private(set) var pending: String?
     private var nextUpdate = Date.distantPast
+    private var mode = QuickAction.answer
     private var askedAt = Date.distantPast
     private var pendingAt = Date.distantPast
     private var partialDates = [Origin:Date]()
@@ -48,6 +49,7 @@ public struct Meeting {
         personal = identity?.statements.flatMap { Grounding.parse($0,name:name) } ?? []
     }
     private func resolve(_ question: String,at date: Date,preferred: String? = nil) -> Reply {
+        if mode != .answer { return Grounding.assist(mode,turns:turns,claims:claims,now:date) }
         let prompt = profile?.expand(question) ?? question
         let local = Grounding.resolve(question:prompt,claims:claims,name:name,now:date,preferred:preferred)
         if let approved = profile?.personalReply(to:question) {
@@ -77,6 +79,7 @@ public struct Meeting {
     }
     public mutating func resume() { paused = false; generation &+= 1 }
     public mutating func dismiss(at date: Date = Date()) {
+        mode = .answer
         dismissed = question?.words.joined(separator:" ") ?? ""
         dismissedAt = date
         reply = nil
@@ -215,6 +218,19 @@ public struct Meeting {
         reconcile(at:date)
     }
 
+    public mutating func perform(_ action: QuickAction, at date: Date = Date()) {
+        guard !paused && !hidden else { return }
+        if action == .answer { hotkey(at:date); return }
+        mode = action
+        question = action.rawValue
+        pending = nil
+        askedAt = date
+        generation &+= 1
+        reply = Grounding.assist(action,turns:turns,claims:claims,now:date)
+        changes += 1
+        nextUpdate = date.addingTimeInterval(4)
+    }
+
     public mutating func hotkey(at date: Date = Date()) {
         let latest = turns.last(where: { $0.channel == .system && Grounding.isQuestion($0.text) })
         ask(latest?.text ?? question ?? turns.last(where: { $0.channel == .system })?.text ??
@@ -243,6 +259,7 @@ public struct Meeting {
         }
         pending = nil
         generation &+= 1
+        mode = .answer
         askedAt = date
         question = safe
         let result = resolve(safe,at:date)

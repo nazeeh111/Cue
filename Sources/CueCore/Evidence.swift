@@ -37,14 +37,16 @@ public struct Citation: Identifiable, Equatable, Sendable {
     public let date: Date
     public let url: URL?
     public let time: Double?
+    public let author: Ownership?
     public var id: String { "\(origin.rawValue):\(label):\(revision):\(line)" }
     public var location: String {
+        if author != nil { return "\(label) · \(revision.prefix(8))" }
         if let time { return "\(label) · \(Timecode.format(time))" }
         return "\(label) · \(revision.prefix(8)) · L\(line)"
     }
 
     public init(origin: Origin, label: String, revision: String, line: Int, quote: String,
-                date: Date = Date(), url: URL? = nil, time: Double? = nil) {
+                date: Date = Date(), url: URL? = nil, time: Double? = nil, author: Ownership? = nil) {
         self.origin = origin
         self.label = label
         self.revision = revision
@@ -53,6 +55,7 @@ public struct Citation: Identifiable, Equatable, Sendable {
         self.date = date
         self.url = url
         self.time = time
+        self.author = author
     }
 }
 
@@ -94,6 +97,14 @@ public struct Document: Sendable, Equatable {
     }
 
     public func withIdentity(_ value: String) -> Document { var copy = self; copy.key = value; return copy }
+
+    init(key: String,revision: String,date: Date,commits: [Citation]) {
+        self.key = key
+        self.revision = revision
+        self.date = date
+        self.origin = .github
+        self.citations = commits
+    }
 
     public init(key: String, origin: Origin, label: String, text: String, date: Date = Date(),
                 revision: String? = nil, url: URL? = nil) {

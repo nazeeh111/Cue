@@ -15,27 +15,10 @@ cue_swift_build() {
         swift build "$@"
     fi
 }
-cue_swift_build --product Cue -j 2 -c "$config" --cache-path "$PWD/.build/swiftpm"
+cue_swift_build --product Cue -j 2 -c "$config" --cache-path "$PWD/.build/swiftpm" -Xswiftc -file-prefix-map -Xswiftc "$PWD=." -Xswiftc -debug-prefix-map -Xswiftc "$PWD=."
 binary=$(cue_swift_build -c "$config" --cache-path "$PWD/.build/swiftpm" --show-bin-path)
 stage=$(mktemp -d "$PWD/.artifacts/build.XXXXXXXX")
-app="$stage/Cue.app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-install -m 755 "$binary/Cue" "$app/Contents/MacOS/Cue"
-install -m 644 Resources/Info.plist "$app/Contents/Info.plist"
-install -m 644 LICENSE "$app/Contents/Resources/LICENSE"
-plutil -lint "$app/Contents/Info.plist"
 swift scripts/icon.swift "$stage/Cue.iconset"
-iconutil -c icns "$stage/Cue.iconset" -o "$app/Contents/Resources/Cue.icns"
-identity=${CUE_SIGN_IDENTITY:--}
-if [[ "$identity" == "-" ]]; then
-    codesign --force --options runtime --timestamp=none --entitlements Resources/Cue.entitlements --sign - "$app"
-else
-    codesign --force --options runtime --timestamp --entitlements Resources/Cue.entitlements --sign "$identity" "$app"
-fi
-codesign --verify --strict --verbose=2 "$app"
-archive="Cue-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' Resources/Info.plist)-$(uname -m).zip"
-ditto -c -k --keepParent --norsrc --noextattr "$app" "$stage/$archive"
-(cd "$stage" && shasum -a 256 "$archive" > "$archive.sha256")
+python3 scripts/bundle.py "$binary/Cue" "$stage" "$config"
+python3 scripts/check-package.py "$stage"/Cue-*.zip
 ln -sfn "$(basename "$stage")" .artifacts/latest
-echo "$stage/$archive"
-cat "$stage/$archive.sha256"

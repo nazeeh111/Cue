@@ -52,7 +52,7 @@ private final class FloatingCard: NSPanel {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         checkMode = CommandLine.arguments.contains("--self-check")
-        let frame = NSRect(x:0,y:0,width:844,height:656)
+        let frame = NSRect(x:0,y:0,width:968,height:716)
         let root = NSHostingView(rootView:RootView(desk:desk))
         root.frame = frame
         window = NSWindow(contentRect:frame,styleMask:[.titled,.closable,.resizable,.miniaturizable],backing:.buffered,defer:false)
@@ -194,6 +194,14 @@ private final class FloatingCard: NSPanel {
             option.target = self
             option.tag = index
         }
+        if !desk.locked {
+            menu.addItem(.separator())
+            for (index,title) in ["Catch up    ⌃⌥⌘B","Next step    ⌃⌥⌘N","Ask back    ⌃⌥⌘F"].enumerated() {
+                let entry = menu.addItem(withTitle:title,action:#selector(menuAction(_:)),keyEquivalent:"")
+                entry.tag = index+9
+                entry.target = self
+            }
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle:"Quit Cue",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
     }
@@ -213,6 +221,9 @@ private final class FloatingCard: NSPanel {
             else { desk.lockForSharing() }
         case 7: desk.stopFeed()
         case 8: desk.lockForSharing()
+        case 9: desk.request(.catchUp)
+        case 10: desk.request(.nextStep)
+        case 11: desk.request(.followUp)
         default: break
         }
     }
@@ -300,12 +311,12 @@ private final class Hotkeys {
             return noErr
         },1,&eventType,Unmanaged.passUnretained(self).toOpaque(),&handler)
         guard status == noErr else { unavailable = ["all"]; return }
-        for (i,code) in [kVK_Return,kVK_ANSI_P,kVK_ANSI_H,kVK_ANSI_D,kVK_ANSI_L].enumerated() {
+        for (i,code) in [kVK_Return,kVK_ANSI_P,kVK_ANSI_H,kVK_ANSI_D,kVK_ANSI_L,kVK_ANSI_B,kVK_ANSI_N,kVK_ANSI_F,kVK_ANSI_E].enumerated() {
             var ref: EventHotKeyRef?
-            let key = EventHotKeyID(signature:0x43756531,id:UInt32(i == 4 ? 8 : i+1))
+            let key = EventHotKeyID(signature:0x43756531,id:UInt32([1,2,3,4,8,9,10,11,5][i]))
             if RegisterEventHotKey(UInt32(code),UInt32(controlKey | optionKey | cmdKey),key,GetApplicationEventTarget(),0,&ref) == noErr, let ref {
                 refs.append(ref)
-            } else { unavailable.append(["Return","P","H","D","L"][i]) }
+            } else { unavailable.append(["Return","P","H","D","L","B","N","F","E"][i]) }
         }
     }
     deinit {

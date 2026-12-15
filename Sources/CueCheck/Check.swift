@@ -72,7 +72,9 @@ import Vision
         var m = Meeting()
         for (i,sha) in [first,second].enumerated() {
             let selection = try GitHubSource(repo:"nazeeh111/Cue",file:"Examples/Rollout.md",ref:sha)
-            let doc = try await selection.load()
+            let context = ProcessInfo.processInfo.environment
+            let token = context["GITHUB_ACTIONS"] == "true" ? context["CUE_CI_GITHUB_TOKEN"] : nil
+            let doc = try await selection.load(token:token)
             guard doc.revision == sha, !doc.citations.isEmpty else { throw Failure.missingProof }
             if i == 0 { m.ingest(Turn(.microphone,Rehearsal.contribution,at:0),at:doc.date) }
             m.replace(doc.withIdentity("rollout"),at:doc.date)
