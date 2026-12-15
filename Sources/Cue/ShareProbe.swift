@@ -6,7 +6,12 @@ import CueCore
 
 /// Both synthetic windows belong to this process. The check never requests
 /// display frames, audio or content from another process.
-@MainActor final class ShareProbe {
+@MainActor final class ShareProbe: NSObject, NSWindowDelegate {
+    enum Mode { case window, presentation, practice }
+    private var relay: Presenter?
+    private var closePractice: (() -> Void)?
+    var practiceVisible: Bool { closePractice != nil && slide?.isVisible == true && card?.isVisible == true }
+    func windowWillClose(_ notification: Notification) { closePractice?() }
     private var task: Task<Void,Never>?
     private var card: NSWindow?
     private var slide: NSWindow?
@@ -16,21 +21,47 @@ import CueCore
         generation = UUID()
         task?.cancel()
         task = nil
+        closePractice = nil
+        slide?.delegate = nil
+        relay?.stop()
+        relay = nil
         card?.orderOut(nil)
         slide?.orderOut(nil)
         card = nil
         slide = nil
     }
 
-    func run(_ done: @escaping (String) -> Void) {
+    func run(_ method: Mode, done: @escaping (String) -> Void) {
         cancel()
         let id = generation
         let model = Desk()
         model.demoStep = 2
         for i in 0...2 { Rehearsal.step(i,into:&model.meeting) }
-        let panel = FloatingCard(CuePanel(desk:model),size:NSSize(width:424,height:192))
+        let panel = FloatingCard(CuePanel(desk:model,embedded:true,testing:true),size:NSSize(width:424,height:192))
         panel.title = "Synthetic Cue check"
         card = panel
+        if method == .practice {
+            let sample = Self.makeSlide()
+            slide = sample
+            sample.delegate = self
+            closePractice = { [weak self] in
+                guard let self, self.generation == id else { return }
+                self.cancel()
+                done("Practice ended. Only a separate receiver can verify your meeting app.")
+            }
+            sample.orderFrontRegardless()
+            panel.setFrameOrigin(.init(x:sample.frame.midX-212,y:sample.frame.midY-150))
+            panel.orderFrontRegardless()
+            task = Task { [weak self] in
+                do {
+                    try await Task.sleep(for:.seconds(300))
+                    if self?.generation == id { self?.closePractice?() }
+                } catch {}
+            }
+            return
+        }
+        let presenter = method == .presentation ? Presenter() : nil
+        relay = presenter
         task = Task { [weak self] in
             guard let self, generation == id else { return }
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("Cue-share-"+UUID().uuidString)
@@ -41,13 +72,14 @@ import CueCore
             let message: String
             do {
                 try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
-                try await Self.record(under:panel,to:root,windowReady:{ self.slide = $0 })
+                try await Self.record(under:panel,to:root,through:presenter,windowReady:{ self.slide = $0 })
                 try Task.checkCancellation()
                 panel.orderOut(nil)
                 let frames = try await Receiver.inspect(control:root.appendingPathComponent("positive.png"),
                     received:["received.png","received.mov"].map { root.appendingPathComponent($0) })
                 guard frames.count == 5, frames.allSatisfy(\.passed) else { throw CueError.invalidResponse }
-                message = "Passed here. The control showed the cue. The received slide and three movie samples showed only the slide."
+                let scope = method == .presentation ? "Presentation window" : "Single window"
+                message = "\(scope) passed here. The control showed the cue. The image and three movie samples showed only the slide."
             } catch {
                 message = "Couldn’t verify the received slide. Use Share lock before presenting."
             }
@@ -66,13 +98,11 @@ import CueCore
         }
         var state: Int { lock.withLock { status } }
     }
-    static func record(under panel: NSWindow, to directory: URL, windowReady: ((NSWindow) -> Void)? = nil) async throws {
-        try Task.checkCancellation()
-        let slide = NSWindow(contentRect:NSMakeRect(0,0,760,484),styleMask:[.titled],backing:.buffered,defer:false)
-        windowReady?(slide)
+    private static func makeSlide() -> NSWindow {
+        let slide = NSWindow(contentRect:NSMakeRect(0,0,760,484),styleMask:[.titled,.closable],backing:.buffered,defer:false)
         slide.isRestorable = false
         slide.isReleasedWhenClosed = false
-        slide.title = "Synthetic presentation"
+        slide.title = "Orchard quarterly"
         slide.contentView = NSHostingView(rootView:
             VStack(alignment:.leading,spacing:20) {
                 Text("Orchard quarterly").font(.system(size:42,weight:.semibold))
@@ -82,9 +112,17 @@ import CueCore
             }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
                 .padding(48).background(.white).foregroundStyle(.black))
         slide.center()
+        return slide
+    }
+
+    static func record(under panel: NSWindow, to directory: URL, through relay: Presenter? = nil,
+                       windowReady: ((NSWindow) -> Void)? = nil) async throws {
+        try Task.checkCancellation()
+        let slide = makeSlide()
+        windowReady?(slide)
         slide.orderFrontRegardless()
         let previous = panel.frame
-        defer { slide.orderOut(nil); panel.setFrame(previous,display:true) }
+        defer { relay?.stop(); slide.orderOut(nil); panel.setFrame(previous,display:true) }
         panel.setFrameOrigin(.init(x:slide.frame.midX-212,y:slide.frame.midY-150))
         panel.orderFrontRegardless()
         try await Task.sleep(for:.milliseconds(500))
@@ -106,7 +144,21 @@ import CueCore
         try Task.checkCancellation()
         guard let control = NSBitmapImageRep(cgImage:image).representation(using:.png,properties:[:]) else { throw CueError.invalid }
         try control.write(to:directory.appendingPathComponent("positive.png"))
-        let filter = SCContentFilter(desktopIndependentWindow:target)
+        var destinationWindow = target
+        var stage = slide
+        if let relay {
+            stage = try await relay.testSlide(target)
+            try Task.checkCancellation()
+            let windows = try await SCShareableContent.currentProcess
+            guard let output = windows.windows.first(where:{
+                Int($0.windowID) == stage.windowNumber && $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier
+            }), output.windowID != target.windowID else { throw CueError.permission }
+            destinationWindow = output
+            try Task.checkCancellation()
+            panel.setFrameOrigin(.init(x:stage.frame.midX-212,y:stage.frame.midY-150))
+            guard stage.isVisible, panel.isVisible, stage.frame.contains(panel.frame) else { throw CueError.invalid }
+        }
+        let filter = SCContentFilter(desktopIndependentWindow:destinationWindow)
         let config = SCStreamConfiguration()
         config.width = 760
         config.height = 512
@@ -130,8 +182,9 @@ import CueCore
         do {
             try await Task.sleep(for:.milliseconds(800))
             try Task.checkCancellation()
-            guard panel.isVisible, slide.isVisible else { throw CueError.stopped }
-            panel.setFrameOrigin(.init(x:slide.frame.midX-268,y:slide.frame.midY-108))
+            guard panel.isVisible, stage.isVisible else { throw CueError.stopped }
+            panel.setFrameOrigin(.init(x:stage.frame.midX-268,y:stage.frame.midY-108))
+            guard stage.frame.contains(panel.frame) else { throw CueError.invalid }
             try await Task.sleep(for:.milliseconds(1200))
         } catch {
             try? await stream.stopCapture()
@@ -148,20 +201,28 @@ import CueCore
 }
 
 extension Desk {
-    func checkSharing() {
+    func checkSharing(_ mode: ShareProbe.Mode = .window) {
         guard !probing, !locked, !meeting.hidden, stopped, meeting.visible == nil,
               !presenting, !preparingFeed else { return }
         probing = true
-        probeResult = "Checking the received window and recording…"
-        windowCheck.run { [weak self] result in
+        practicing = mode == .practice
+        probeResult = practicing ?
+            "Share only the Orchard quarterly window. The receiver should see 24, 18 and 37, with no dark Monday card. Check the recording too. The slide closes in five minutes." :
+            "Checking the received window and recording…"
+        windowCheck.run(mode) { [weak self] result in
             self?.probing = false
+            self?.practicing = false
             self?.probeResult = result
+            self?.updateWindows()
         }
+        updateWindows()
     }
     func stopProbe() {
         guard probing else { return }
         windowCheck.cancel()
         probing = false
-        probeResult = "Check stopped. No result."
+        probeResult = practicing ? "Practice slide closed." : "Check stopped. No result."
+        practicing = false
+        updateWindows()
     }
 }

@@ -47,6 +47,7 @@ struct PanelButton: View {
 struct CuePanel: View {
     @ObservedObject var desk: Desk
     var embedded = false
+    var testing = false
     var body: some View {
         let answer = desk.meeting.visible
         let highlight = answer?.kind == .clarify ? Color(red:1,green:0.81,blue:0.53) : Color.sea
@@ -73,7 +74,9 @@ struct CuePanel: View {
                 .fixedSize(horizontal:false,vertical:false)
                 .accessibilityLabel(answer?.words ?? "Waiting for a question")
             HStack {
-                if let answer, !answer.evidence.isEmpty {
+                if testing {
+                    Text("Practice only · Close from the Cue menu").foregroundStyle(.white.opacity(0.78))
+                } else if let answer, !answer.evidence.isEmpty {
                     Button { desk.showProof() } label: {
                         HStack(spacing:5) {
                             Image(systemName:"link")

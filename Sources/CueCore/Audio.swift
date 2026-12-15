@@ -320,11 +320,18 @@ private final class SystemSound: NSObject, SCStreamOutput, SCStreamDelegate, @un
         let status = AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject),&address,0,nil,&size,&result)
         return status == noErr ? result : nil
     }
+    nonisolated static func interruption(now: Double, deadline: Double, expectedOutput: AudioDeviceID?,
+                                         currentOutput: AudioDeviceID?, selectedAppRunning: Bool?) -> CueError? {
+        if now >= deadline { return .budget }
+        if let expectedOutput, expectedOutput != currentOutput { return .stopped }
+        if selectedAppRunning == false { return .application }
+        return nil
+    }
     public func check() {
         guard running else { return }
-        if ProcessInfo.processInfo.systemUptime >= deadline { fail(CueError.budget) }
-        else if let outputID, Self.device() != outputID { fail(CueError.stopped) }
-        else if let application, !application.running { fail(CueError.application) }
+        let error = Self.interruption(now:ProcessInfo.processInfo.systemUptime,deadline:deadline,expectedOutput:outputID,
+                                      currentOutput:outputID == nil ? nil : Self.device(),selectedAppRunning:application?.running)
+        if let error { fail(error) }
     }
     private func fail(_ error: Error) {
         let report = callback

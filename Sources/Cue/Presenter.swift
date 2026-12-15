@@ -49,10 +49,37 @@ private final class FrameSink: NSObject, SCStreamOutput, SCStreamDelegate, @unch
         }
         let filter = SCContentFilter(display:display,excludingApplications:[own],exceptingWindows:[])
         filter.includeMenuBar = false
+        try await connect(filter,width:display.width,height:display.height,identity:identity,visible:visible,ended:ended)
+    }
+
+    /// Use the live renderer and its actual output window without reading the
+    /// desktop or any other app. The synthetic slide is the only input.
+    func testSlide(_ slide: SCWindow) async throws -> NSWindow {
+        guard slide.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier else { throw CueError.blocked }
+        try Task.checkCancellation()
+        stop()
+        let identity = token
+        try await connect(SCContentFilter(desktopIndependentWindow:slide),width:Int(slide.frame.width),
+                          height:Int(slide.frame.height),identity:identity,visible:{},ended:{})
+        for _ in 0..<100 {
+            guard token == identity else { throw CueError.stopped }
+            try await Task.sleep(for:.milliseconds(100))
+            if let window, window.isVisible {
+                try await Task.sleep(for:.milliseconds(350))
+                guard token == identity, window.isVisible else { throw CueError.stopped }
+                return window
+            }
+        }
+        throw CueError.timeout
+    }
+
+    private func connect(_ filter: SCContentFilter,width sourceWidth: Int,height sourceHeight: Int,identity: UUID,
+                         visible: @escaping () -> Void, ended: @escaping () -> Void) async throws {
+        guard sourceWidth > 0, sourceHeight > 0 else { throw CueError.invalid }
         let config = SCStreamConfiguration()
-        let ratio = Double(max(1,display.height))/Double(max(1,display.width))
-        config.width = min(1920,display.width)
-        config.height = Int(Double(config.width)*ratio)
+        let ratio = Double(sourceHeight)/Double(sourceWidth)
+        config.width = min(1920,sourceWidth)
+        config.height = max(2,Int(Double(config.width)*ratio))
         config.minimumFrameInterval = CMTime(value:1,timescale:24)
         config.queueDepth = 4
         config.capturesAudio = false
@@ -194,18 +221,28 @@ struct SharingView: View {
                 }
                 Text("When sharing ends, unlock from the Cue menu bar. A new question cannot unlock it.").foregroundStyle(.secondary)
             }
-            ToneSection(title:"Check single-window capture",explanation:"Open a synthetic slide under a sample answer. Cue checks an image and a short silent recording of its own test windows, then deletes the files.") {
-                HStack {
-                    Button(desk.probing ? "Cancel check" : "Run local check") {
-                        if desk.probing { desk.stopProbe() } else { desk.checkSharing() }
-                    }.disabled(!desk.probing && (!desk.stopped || desk.meeting.visible != nil || desk.presenting || desk.preparingFeed))
-                    if desk.probing { ProgressView().controlSize(.small) }
-                    else if !desk.stopped || desk.meeting.visible != nil {
+            ToneSection(title:"Check what gets through",explanation:"The local tests inspect an image and a short silent movie of synthetic windows, then delete the files.") {
+                if desk.probing {
+                    HStack {
+                        Button(desk.practicing ? "Close practice slide" : "Cancel check") { desk.stopProbe() }
+                        if !desk.practicing { ProgressView().controlSize(.small) }
+                    }
+                } else {
+                    HStack {
+                        Button("Run local check") { desk.checkSharing() }
+                        Button("Check Presentation") { desk.checkSharing(.presentation) }
+                    }.disabled(!desk.stopped || desk.meeting.visible != nil || desk.presenting || desk.preparingFeed)
+                    if !desk.stopped || desk.meeting.visible != nil {
                         Text("Pause and dismiss the answer first.").foregroundStyle(.secondary)
                     }
                 }
                 if !desk.probeResult.isEmpty { Text(desk.probeResult).font(.callout).fixedSize(horizontal:false,vertical:true) }
-                Text("This checks ScreenCaptureKit window capture here. Verify Zoom or another call app on a second device before sharing.").font(.callout).foregroundStyle(.secondary)
+                Divider()
+                Text("Both checks use a test slide. To check Zoom or a recorder, share that slide alone and verify on another device.").font(.callout).foregroundStyle(.secondary)
+                if !desk.probing {
+                    Button("Show practice slide") { desk.checkSharing(.practice) }
+                        .disabled(!desk.stopped || desk.meeting.visible != nil || desk.presenting || desk.preparingFeed)
+                }
             }
             ToneSection(title:"Keep answers on your screen",explanation:"Share just your slides or another single app window. For a multi-app demo, Cue can create a separate Presentation window using ScreenCaptureKit.") {
                 if !desk.presenting && !desk.preparingFeed {

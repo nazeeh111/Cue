@@ -130,6 +130,7 @@ final class FloatingCard: NSPanel {
     func refresh() {
         item?.button?.title = desk.running ? (desk.consent.engine == .deepgram ? " Cue • Streaming" : " Cue • Listening") : (desk.meeting.hidden ? " Cue –" : " Cue")
         if desk.locked { item?.button?.title = desk.running ? (desk.consent.engine == .deepgram ? " Locked • Streaming" : " Locked • Listening") : " Cue locked" }
+        if desk.probing && !desk.locked { item?.button?.title = desk.practicing ? " Test slide" : " Checking" }
         item?.button?.toolTip = desk.status
         guard !desk.locked, desk.meeting.visible != nil else {
             overlay.orderOut(nil)
@@ -184,8 +185,9 @@ final class FloatingCard: NSPanel {
         let lockItem = menu.addItem(withTitle:desk.locked ? "Unlock after sharing" : "Lock for sharing    ⌃⌥⌘L",action:#selector(menuAction(_:)),keyEquivalent:"")
         lockItem.tag = 6
         lockItem.target = self
-        if desk.presenting || desk.preparingFeed {
-            let close = menu.addItem(withTitle:"Stop presentation",action:#selector(menuAction(_:)),keyEquivalent:"")
+        if desk.presenting || desk.preparingFeed || desk.probing {
+            let title = desk.practicing ? "Close practice slide" : (desk.probing ? "Cancel check" : "Stop presentation")
+            let close = menu.addItem(withTitle:title,action:#selector(menuAction(_:)),keyEquivalent:"")
             close.target = self
             close.tag = 7
         }
@@ -233,7 +235,8 @@ final class FloatingCard: NSPanel {
     // A launch check runs the real window controller with synthetic state.
     // It never requests mic, screen, credentials, model access or a network.
     private func selfCheck() async {
-        let output = URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent(".work/ui")
+        let folder = CommandLine.arguments.contains("--through-presenter") ? ".work/ui/relay" : ".work/ui"
+        let output = URL(fileURLWithPath:FileManager.default.currentDirectoryPath).appendingPathComponent(folder)
         func snapshot(_ target: NSWindow, _ name: String) throws {
             guard let view = target.contentView else { throw CueError.invalid }
             view.layoutSubtreeIfNeeded()
@@ -263,7 +266,8 @@ final class FloatingCard: NSPanel {
             try snapshot(evidence,"evidence")
             try snapshot(window,"rehearsal")
             if CommandLine.arguments.contains("--share-probe") {
-                try await ShareProbe.record(under:overlay,to:output)
+                let relay = CommandLine.arguments.contains("--through-presenter") ? Presenter() : nil
+                try await ShareProbe.record(under:overlay,to:output,through:relay)
             }
             action(3)
             desk.advance()
@@ -284,7 +288,11 @@ final class FloatingCard: NSPanel {
             action(2)
             desk.erase()
             guard desk.meeting.paused, desk.meeting.turns.isEmpty else { throw CueError.invalid }
-            print("PASS · launch, focus, fixed panel, proof, correction, hide through conflict, restore, dismiss, pause, clear")
+            desk.checkSharing(.practice)
+            guard desk.windowCheck.practiceVisible else { throw CueError.invalid }
+            action(8)
+            guard desk.locked, !desk.probing, !desk.windowCheck.practiceVisible else { throw CueError.blocked }
+            print("PASS · launch, focus, fixed panel, proof, correction, hide through conflict, restore, dismiss, pause, clear, practice slide lock")
             exit(EXIT_SUCCESS)
         } catch {
             print("FAIL · \(error.localizedDescription)")

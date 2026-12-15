@@ -17,7 +17,7 @@
     <key>NSMicrophoneUsageDescription</key><string>When you start a session, Cue transcribes your microphone separately so your own work stays distinct from the team’s.</string>
     <key>NSAudioCaptureUsageDescription</key><string>Cue transcribes audio from other apps when you turn on system audio and start listening.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>Turn speech into a temporary English transcript for meeting suggestions.</string>
-    <key>NSScreenCaptureUsageDescription</key><string>Cue reads one window you select for local text recognition. It also uses ScreenCaptureKit for system audio.</string>
+    <key>NSScreenCaptureUsageDescription</key><string>Cue uses ScreenCaptureKit for selected system audio, one-window text recognition, or a presentation feed when you request it.</string>
     <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSHumanReadableCopyright</key><string>© 2026 Cue contributors. MIT License.</string>
 </dict>

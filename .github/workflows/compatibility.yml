@@ -43,6 +43,10 @@ jobs:
         id: receiver
         continue-on-error: true
         run: python3 scripts/window-check.py --share-probe
+      - name: Inspect the Presentation window through a synthetic source
+        id: presentation
+        continue-on-error: true
+        run: python3 scripts/window-check.py --through-presenter
       - name: Verify public revision pair
         env:
           CUE_CI_GITHUB_TOKEN: ${{ github.token }}
@@ -54,7 +58,7 @@ jobs:
           }
       - name: Record receiver status
         if: always()
-        run: echo "ScreenCaptureKit receiver check — ${{ steps.receiver.outcome }}. A skipped or failed result leaves exclusion unverified." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "ScreenCaptureKit receiver check — ${{ steps.receiver.outcome }}. Presentation window — ${{ steps.presentation.outcome }}. A skipped or failed result leaves that test unverified." >> "$GITHUB_STEP_SUMMARY"
       - name: Retain synthetic views only
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

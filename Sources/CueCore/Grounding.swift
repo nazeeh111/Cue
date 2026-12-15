@@ -45,7 +45,7 @@ public enum Grounding {
         "still","only","go","live","deploy","deployed","launch","launched","ready","result","results","correction",
         "latest","so","any","really","not","don","t","s","please","production","made","make","write","wrote",
         "i","mine","an","a","test","tested","testing","review","reviewed","own","manage","prepare","document","lead","merge","add","fix","far","doing","lately","really","author","authored","recent","recently","pull","request","commits","hi","hey","quick","question","walk","us","through","share","bit","please","give","outline","explain","talk","describe","going","move","moved","can","target","targeting","schedule","scheduled","date","think","could","from","out",
-        "actually","latest","please","alright","okay","right","then","ships","shipping","deploys","releases","launches","eta","timing","never","ago","rollout","tomorrow","version","hasn","haven","didn","ve","ll","well","everyone","thanks","also","give","explain","progress","doing","next","last","week","month","up","went"
+        "many","currently","actually","latest","please","alright","okay","right","then","ships","shipping","deploys","releases","launches","eta","timing","never","ago","rollout","tomorrow","version","hasn","haven","didn","ve","ll","well","everyone","thanks","also","give","explain","progress","doing","next","last","week","month","up","went"
     ]
     private static let dates: Set<String> = [
         "monday","tuesday","wednesday","thursday","friday","saturday","sunday","tomorrow","tonight","yesterday",
@@ -97,6 +97,38 @@ public enum Grounding {
     private static let shipped: Set<String> = ["shipped","released","went live","launched","deployed","is live"]
     private static let facts: Set<String> = ["decided","agreed","approved","chose","costs","requires","is","are","was","has","uses","needs","owns"]
 
+    // A profile or the user's own microphone can supply biographical facts.
+    // Preserve approved words. Topic aliases only help retrieve a line and
+    // cannot give a fact the status of a completed action or release.
+    private static func background(_ text: String, citation: Citation, name: String, correction: Bool) -> Claim? {
+        guard citation.origin == .profile || citation.origin == .microphone, text.count < 155,
+              !Profile.releaseLanguage(text), !text.contains("?"),
+              !text.contains("·"), text.words.count > 2 else { return nil }
+        let key = text.lowercased()
+        guard key.hasPrefix("i "), ![" if "," unless "," maybe "," might "," would "," or "].contains(where:key.contains) else { return nil }
+        let group: String
+        let related: Set<String>
+        if ["i use ","i work with ","i develop with ","i code in ","i build with "].contains(where:key.hasPrefix) {
+            group = "tools"
+            related = ["tools","tool","use","stack","tech","technologies","toolkit"]
+        } else if ["i studied ","i graduated ","i trained at ","i earned a degree "].contains(where:key.hasPrefix) {
+            group = "education"
+            related = ["education","study","studied","school","background","training"]
+        } else if key.hasPrefix("i have ") && (key.contains("experience") || key.contains("years")) ||
+                    ["i worked in ","i worked at ","i worked with "].contains(where:key.hasPrefix) {
+            group = "experience"
+            related = ["experience","background"]
+        } else if ["i work on ","i work in ","i focus on ","i specialize in ","i specialise in ","i manage ","i run ","i maintain "].contains(where:key.hasPrefix) {
+            group = "focus"
+            related = ["focus","working","specialize","specialise","specialty"]
+        } else { return nil }
+        let terms = topics(text,name:name)
+        guard !terms.isEmpty else { return nil }
+        let numbers = Set(text.words.filter { Int($0) != nil })
+        return Claim(owner:.personal,stage:.fact,spoken:text.sentence,citation:citation,topic:terms.union(related),
+                     corrects:correction,qualifiers:numbers,action:group,actor:"i",object:terms)
+    }
+
     public static func parse(_ citation: Citation, name: String) -> [Claim] {
         guard let raw = Safety.clean(citation.quote) else { return [] }
         if let author = citation.author {
@@ -119,6 +151,7 @@ public enum Grounding {
             s = s.replacingOccurrences(of: #"(?i)^(?:correction|actually|update|sorry|to correct that|i meant|let me correct that)[,:. -]+\s*"#, with: "", options: .regularExpression)
             let correction = s != before
             guard !s.hasPrefix("["), !s.lowercased().hasPrefix("draft ") else { return nil }
+            if let bio = background(s,citation:citation,name:name,correction:correction) { return bio }
             guard !isQuestion(s), !s.contains("?"), s.count <= 170, s.count >= 4,
                   !s.lowercased().hasPrefix("if "), !s.lowercased().hasPrefix("maybe "),
                   let match = clause.firstMatch(in: s, range: NSRange(s.startIndex..., in:s)) else { return nil }

@@ -68,6 +68,7 @@ enum SourceChoice: Equatable {
     let presenter = Presenter()
     let windowCheck = ShareProbe()
     @Published var probing = false
+    @Published var practicing = false
     @Published var probeResult = ""
     var feedWork: Task<Void,Never>?
     var feedIdentity = UUID()
@@ -126,6 +127,8 @@ enum SourceChoice: Equatable {
     var hideAll: () -> Void = {}
     var isDemo: Bool { demoStep != nil }
     var status: String {
+        if practicing { return "Practice slide" }
+        if probing { return "Checking sharing" }
         if isDemo { return "Rehearsal" }
         if starting { return "Starting" }
         if running { return "Listening" }
@@ -308,7 +311,7 @@ enum SourceChoice: Equatable {
         Rehearsal.step(step+1,into:&meeting)
         if step == 0 && !meeting.automatic { meeting.hotkey() }
         demoStep = step+1
-        if voiceExample {
+        if voiceExample && !locked && !meeting.hidden {
             let script = [Rehearsal.question,"Correction. " + Rehearsal.revision,Rehearsal.dispute]
             let utterance = AVSpeechUtterance(string:script[step])
             utterance.voice = AVSpeechSynthesisVoice(language:step == 1 ? "en-GB" : "en-US")
@@ -344,13 +347,13 @@ enum SourceChoice: Equatable {
         updateWindows()
     }
     func request(_ action: QuickAction = .answer) {
-        guard !meeting.paused, !meeting.hidden else { return }
+        guard !meeting.paused, !meeting.hidden, !probing else { return }
         let previous = meeting.generation
         meeting.perform(action)
         changed(from:previous)
     }
     func ask() {
-        guard !meeting.hidden, !isDemo, !typedQuestion.isEmpty else { return }
+        guard !meeting.hidden, !isDemo, !probing, !typedQuestion.isEmpty else { return }
         guard Safety.clean(typedQuestion) != nil else {
             message = "Question withheld. Remove sensitive text or shorten it."
             return

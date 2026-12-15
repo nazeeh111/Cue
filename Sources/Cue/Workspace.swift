@@ -92,6 +92,7 @@ struct EditProfile: View {
     @State private var loaded = false
     @State private var importError = ""
     @State private var answerMessage = ""
+    @State private var workReview = [WorkReview]()
     private var draft: Binding<Profile> {
         Binding(get:{ desk.draft },set:{ desk.draft = $0; dirty = true; preview = nil; desk.profileMessage = "" })
     }
@@ -176,6 +177,7 @@ struct EditProfile: View {
             }
         }
         .textFieldStyle(.roundedBorder)
+        .onChange(of:desk.draft) { _,_ in workReview = [] }
         .onAppear {
             if !loaded { remember = desk.library.profiles.contains(where:{ $0.id == desk.draft.id }); loaded = true }
         }
@@ -211,7 +213,28 @@ struct EditProfile: View {
             HStack {
                 Button("Import text or résumé…") { importLocal() }
                 Spacer()
-                Text("\(desk.draft.statements.count) eligible lines").font(.callout).foregroundStyle(.secondary)
+                Button("Review wording") { workReview = desk.draft.reviewWork() }.disabled(desk.draft.facts.isEmpty)
+            }
+            if !workReview.isEmpty {
+                let matched = workReview.filter { !$0.claims.isEmpty }.count
+                Text("\(matched) of \(workReview.count) filtered lines matched. Check the person and the timing before use.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+                ScrollView {
+                    LazyVStack(alignment:.leading,spacing:12) {
+                        ForEach(workReview,id:\.line) { line in
+                            Text("Line \(line.line)").font(.caption).foregroundStyle(.secondary)
+                            if line.claims.isEmpty {
+                                Text("No match. Add a subject and a specific action, or use Answers.").foregroundStyle(.secondary)
+                            } else {
+                                ForEach(Array(line.claims.enumerated()),id:\.offset) { _,claim in
+                                    Text(claim.reviewLabel).font(.caption).bold()
+                                    Text(claim.spoken).fixedSize(horizontal:false,vertical:true)
+                                }
+                            }
+                            Divider()
+                        }
+                    }
+                }.frame(maxHeight:190)
             }
             if !importError.isEmpty { Text(importError).font(.caption) }
             Text("Only import material you are allowed to use. Review every claim before saving.").font(.caption).foregroundStyle(.secondary)
