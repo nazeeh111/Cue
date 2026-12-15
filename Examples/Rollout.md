@@ -1,3 +1,3 @@
 # Search release rehearsal
 
-The team shipped search on Friday.
+The team plans to ship search on Monday.
