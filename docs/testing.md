@@ -25,6 +25,7 @@ swift build --product cue-check -j 2
 .build/debug/cue-check --github 0be9081d39e200cad96ff3de3276d76673e0c525 9aa0556322fcfe1cd8f9b8d0e12863445ed3a522
 .build/debug/cue-check --soak 90
 .build/debug/cue-check --turns
+.build/debug/cue-check --personal
 ./scripts/package.sh
 python3 scripts/check-package.py .artifacts/latest/Cue-0.1.0-arm64.zip
 git status --short
@@ -33,6 +34,16 @@ git status --short
 For a release comparison, check out its tag before building. The GitHub check reads the two public revisions over the network, using the dates on the revisions as the replay clock. A quota response is a failed refresh. The GitHub Actions version can use the runner’s short-lived read-only token. The ordinary public test requires no credential.
 
 The package check reopens the ZIP, validates the digest, file list, executable, usage strings, icon and version, then verifies the extracted signature in a fresh temporary folder. A successful local signature check cannot establish notarization. macOS file providers may add metadata to an expanded app in a synced folder.
+
+For a receiving-side check of the uploaded release, run **macOS compatibility** from the v0.1.0 revision and enter the 64-character SHA-256 from a trusted local build in **published_digest**. The workflow requires the tag to resolve to the checked revision, downloads the actual GitHub assets, compares the expected hash before extraction, and uses the downloaded executable for the focus, capture and video checks. An empty digest tests the runner’s own build.
+
+### Streaming and account limits
+
+`swift test` includes [connection tests](../Tests/CueCoreTests/ConnectionTests.swift). The [test helper](../scripts/test-stream.py) listens on a kernel-selected loopback port for each test and exits with the test. It uses no credentials. It requires a Python 3 interpreter. If local socket binding is denied, these three tests report a skip. Set `CUE_REQUIRE_LOOPBACK=1` for a mandatory run. The hosted compatibility job requires all three. The event-stream case splits fields and separators across HTTP chunks, withholds the terminal event, returns an out-of-range index and injects 401, 402, 429, 503 and 504 statuses. The cancellation case stalls for eight seconds after the first token. The client should stop before the server resumes.
+
+The WebSocket case requires an exact generated 100 ms PCM pattern before sending a partial turn, a split question, another speaker’s contradiction and a quota error. The first complete answer, correction, clarification and quota stop must occur in order. These fixtures exercise transport and parsing. A successful run establishes no access to a provider account.
+
+`cue-check --personal` alternates between two invented workspaces on the same meeting. Its 32 checks include introductions, priorities, aliases, tools, education, separate contributions and plans, shorter wording, excluded topics and disputed authorship. It fails on cross-workspace text, incorrect words or a missing clarification.
 
 ## Synthetic audio
 
@@ -83,6 +94,10 @@ python3 scripts/window-lab.py --audio
 
 Open the printed debug-only **Cue Window Lab.app** in Finder. It renders the actual windows at two sizes and in both appearances, feeds the generated tracks to the on-device transcribers at normal speed, rewrites a temporary note and captures the floating card when it changes. This test does not play the call or open an input device. Wait for the lab to close. Supply its adjacent `views` folder to `python3 scripts/check-frames.py`. Each condition should produce five readable frames. The checks include OCR, source revisions and a return to the correct personal claim after the dispute. Omit `--audio` for a visual check with no speech assets.
 
+A Mac without English recognition assets can still test the renderer. Run `python3 scripts/window-lab.py --trace`, open the resulting test app and inspect the same timing files. [Replay.json](../Examples/Replay.json) holds only two synthetic recognizer traces from the continuous experiment. Cycle 1 is clean and cycle 6 has an inflection error. Times are relative to each exchange. The replay submits the original seven final events at their measured audio positions. It runs no recognizer and no partial updates. The reported question interval includes a scheduled delay. The final-to-frame and update-to-frame intervals measure the actual app on the test Mac, including the harness's 16 ms delay before taking a view snapshot.
+
+The [compatibility workflow](../.github/workflows/compatibility.yml) runs timed finals separately. Its optional **speech** input uses two system voices on a disposable runner, tries to obtain the English speech asset there and fails if speech is unavailable. It never sends audio artifacts to GitHub. The runner generates its voices locally.
+
 ### Longer audio and text
 
 ```sh
@@ -117,6 +132,12 @@ python3 scripts/window-check.py --through-presenter
 ```
 
 The diagnostic controls only its own test windows. The separate `cue-check` executable inspects the received frames. Review the individual receiver steps in [the compatibility workflow](../.github/workflows/compatibility.yml). A skipped, failed or unavailable step leaves that mode unverified even if the rest of the workflow passed.
+
+### WebRTC receiver
+
+On a disposable GitHub-hosted Mac, the compatibility workflow feeds the two successful ScreenCaptureKit test images to [a browser sender](../scripts/rtc.mjs). Two real peer connections exchange the synthetic canvas with no external signaling or relay. The test does not request browser access to a desktop. Three ordered color markers distinguish the visible control, direct slide and Presentation slide. A moving patch keeps the encoder active.
+
+The receiving peer supplies a live frame and records its own incoming video with MediaRecorder. Three samples come from decoding that recording at distinct playback times. The [test driver](../scripts/rtc-check.py) checks each mode using both a live and a replayed positive control, then inserts a visible control into the final video sample and requires the same checker to reject it. Inspect the individual step and its notices. These are two peers on one host. A video conferencing app can use a different capture source, scaling or composition.
 
 ## Alternatives, controls and failure cases
 

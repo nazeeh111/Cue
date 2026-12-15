@@ -68,7 +68,7 @@ public struct Meeting {
         let local = Reply(words:answer.words,kind:answer.kind,evidence:answer.evidence,question:question)
         if let approved = profile?.personalReply(to:question) {
             let conflict = local.kind == .clarify && local.evidence.count >= 2
-            if !conflict { return approved }
+            if !conflict { return Grounding.checked(approved,claims:claims,name:name,now:date) }
         }
         guard let profile, local.kind == .answer else { return local }
         let reversed = profile.order == .team && local.evidence.count == 2
@@ -253,13 +253,12 @@ public struct Meeting {
                 // statement. It cannot erase another participant or a written source.
                 spoken.removeAll {
                     $0.citation.origin == cite.origin && $0.citation.label == cite.label &&
-                    ($0.citation.time ?? 0) < turn.start && Grounding.overlap($0,parsed) &&
-                    (Grounding.status($0) == Grounding.status(parsed)) && $0.owner == parsed.owner
+                    ($0.citation.time ?? 0) < turn.start && Grounding.sameWork($0,parsed)
                 }
             }
             if !individual || !spoken.contains(where: { $0.corrects && ($0.citation.time ?? 0) > turn.start &&
                 $0.citation.label == cite.label && $0.citation.origin == cite.origin &&
-                Grounding.overlap($0,parsed) && $0.owner == parsed.owner && Grounding.status($0) == Grounding.status(parsed)
+                Grounding.sameWork($0,parsed)
             }) { spoken.append(parsed) }
         }
     }

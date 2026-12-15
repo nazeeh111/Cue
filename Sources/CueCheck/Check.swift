@@ -15,6 +15,7 @@ import Speech
             case "--continuous":
                 guard args.count == 2 else { throw Failure.missingInput }
                 try continuous(URL(fileURLWithPath:args[1]))
+            case "--personal": try personal()
             case "--turns": try turnStudy()
             case "--soak": try soak(minutes:Int(args.dropFirst().first ?? "90") ?? 90)
             case "--decoded":

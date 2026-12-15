@@ -23,6 +23,7 @@ extension Claim {
         let timing: String
         switch stage {
         case .contribution: timing = "Work done"
+        case .deniedContribution: timing = "Disputed credit"
         case .fact: timing = "Background or fact"
         case .plan: timing = "Plan"
         case .shipped: timing = "Reported release"

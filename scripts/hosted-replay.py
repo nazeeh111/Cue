@@ -31,20 +31,23 @@ def notice(message):
 if __name__=="__main__":
     if os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted":
         raise SystemExit("Run this check on a GitHub-hosted Mac. Use window-lab.py for local testing.")
-    voices=available()
-    if len(voices)<2: raise SystemExit("This runner lacks two standard English voices.")
-    notice("Apple synthetic voices · "+" and ".join(voices))
+    timed=sys.argv[1:]==["--trace"]
+    if not timed:
+        voices=available()
+        if len(voices)<2: raise SystemExit("This runner lacks two standard English voices.")
+        notice("Apple synthetic voices · "+" and ".join(voices))
     try:
-        make(folder=speech,render=synthesize)
-        bundle=Path(subprocess.check_output([sys.executable,"scripts/window-lab.py","--apple-voices"],text=True,cwd=root).strip())
+        if not timed: make(folder=speech,render=synthesize)
+        bundle=Path(subprocess.check_output([sys.executable,"scripts/window-lab.py","--trace" if timed else "--apple-voices"],text=True,cwd=root).strip())
         test=bundle/"Contents"/"MacOS"/"CueViews"
         results=bundle.parent/"views"
-        status=subprocess.run([test],cwd=root,timeout=335,env=dict(os.environ,CUE_TEST_ENGLISH_ASSET="1"))
+        status=subprocess.run([test],cwd=root,timeout=335,env=dict(os.environ,CUE_TEST_ENGLISH_ASSET="0" if timed else "1"))
         if status.returncode:
             if (results/"result.txt").is_file(): notice((results/"result.txt").read_text()[:200])
             raise SystemExit("Apple speech or rendered frames unavailable.")
         for voice in ("synthetic","noise"):
             row=json.loads((results/(voice+"-timing.json")).read_text())
+            if (row.get("input")=="Timed final events") != timed: raise RuntimeError("Wrong test mode")
             notice(voice+" measured on this runner · "+json.dumps(row,separators=(",",":")))
         subprocess.run([sys.executable,"scripts/check-frames.py",results],check=True)
     except (AssertionError,subprocess.SubprocessError) as failure:

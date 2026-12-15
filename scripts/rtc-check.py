@@ -18,8 +18,16 @@ judge = root/".build"/"debug"/"cue-check"
 
 def browser_frames(directory):
     prefix = "/"+secrets.token_hex(24)+"/"
+    visits = []
+    start = b"""
+    window.addEventListener('load', () => {
+      import('./rtc.mjs').catch(error =>
+        fetch('complete', {method:'POST', body:JSON.stringify({error:'Module: '+error.name})}))
+    })
+    """
     content = {
-        "": ("text/html", b'<!doctype html><body><script type="module" src="rtc.mjs"></script>'),
+        "": ("text/html", b'<!doctype html><body><script src="start.js"></script>'),
+        "start.js": ("text/javascript", start),
         "rtc.mjs": ("text/javascript", (root/"scripts"/"rtc.mjs").read_bytes()),
         "card": ("image/png", (frames/"positive.png").read_bytes()),
         "window": ("image/png", (frames/"received.png").read_bytes()),
@@ -36,6 +44,7 @@ def browser_frames(directory):
             key = self.path.removeprefix(prefix)
             if not self.path.startswith(prefix) or key not in content:
                 return self.send_error(404)
+            visits.append(key or "html")
             mime, body = content[key]
             self.send_response(200)
             self.send_header("Content-Type", mime)
@@ -59,12 +68,12 @@ def browser_frames(directory):
     with ThreadingHTTPServer(("127.0.0.1", 0), SyntheticOnly) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         url = "http://127.0.0.1:"+str(server.server_port)+prefix
-        command = [chrome, "--headless", "--disable-background-networking", "--no-first-run",
+        command = [chrome, "--headless", "--disable-background-networking", "--no-first-run", "--window-size=1280,900",
                    "--user-data-dir="+str(directory/"browser"), url]
         with subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) as browser:
             try:
                 if not done.wait(60):
-                    raise RuntimeError("No complete browser receipt in 60 seconds")
+                    raise RuntimeError("No browser receipt. Loaded "+",".join(visits)+" · exit "+str(browser.poll()))
             finally:
                 browser.terminate()
                 server.shutdown()
@@ -111,5 +120,10 @@ if __name__ == "__main__":
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         raise SystemExit("Use the compatibility workflow on an isolated GitHub-hosted Mac.")
     print(subprocess.check_output([chrome, "--version"], text=True).strip())
-    with tempfile.TemporaryDirectory(prefix="Cue-RTC-") as tmp:
-        inspect(Path(tmp), browser_frames(Path(tmp)))
+    try:
+        with tempfile.TemporaryDirectory(prefix="Cue-RTC-") as tmp:
+            inspect(Path(tmp), browser_frames(Path(tmp)))
+    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+        detail = str(error)[:190].replace("\n", " ")
+        print(f"::error::WebRTC check · {detail}", flush=True)
+        raise

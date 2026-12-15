@@ -1,7 +1,7 @@
 import Foundation
 
 public enum Ownership: String, Sendable { case personal, team, other, unknown }
-public enum Stage: String, Sendable { case contribution, plan, shipped, withheld, fact, uncertain }
+public enum Stage: String, Sendable { case contribution, deniedContribution, plan, shipped, withheld, fact, uncertain }
 public enum Disposition: String, Sendable { case answer, correction, clarify }
 
 public struct Reply: Sendable, Equatable {
@@ -155,6 +155,7 @@ public enum Grounding {
                 return Claim(owner:.unknown,stage:.uncertain,spoken:"Can we check the date?",citation:citation,
                              topic:[],corrects:false,qualifiers:[denial],action:"date-denial",actor:"",object:[])
             }
+            if let denial = deniedWork(s,source:citation,name:name,correction:correction) { return denial }
             if let bio = background(s,citation:citation,name:name,correction:correction) { return bio }
             guard !isQuestion(s), !s.contains("?"), s.count <= 170, s.count >= 4,
                   !s.lowercased().hasPrefix("if "), !s.lowercased().hasPrefix("maybe "),
@@ -268,6 +269,9 @@ public enum Grounding {
     static func status(_ c: Claim) -> Bool { [.shipped,.withheld,.plan,.uncertain].contains(c.stage) }
 
     static func incompatible(_ a: Claim, _ b: Claim) -> Bool {
+        if a.stage == .deniedContribution || b.stage == .deniedContribution {
+            return deniesCredit(a,b) || deniesCredit(b,a)
+        }
         if a.stage == b.stage && a.action == b.action {
             if a.stage == .contribution && !a.object.isEmpty && a.object == b.object && a.actor != b.actor {
                 return true
@@ -302,14 +306,14 @@ public enum Grounding {
         let personal = !words.isDisjoint(with: ["i","you","personally","my","mine","contribution"]) || (!team && words.contains("your")) ||
             !words.isDisjoint(with: Set(name.words))
         let wantsStatus = !words.isDisjoint(with: ["shipped","ship","release","released","live","production","deploy","launch","status","plan","planned","when","out","progress","update","eta","timing","rollout","shipping","ships"])
-        let verbs = ["build":"built","test":"tested","design":"designed","write":"wrote","implement":"implemented",
-                     "review":"reviewed","merge":"merged","author":"authored","commit":"authored","prepare":"prepared","fix":"fixed","add":"added","lead":"led","own":"owned"]
+        var verbs = workActions
+        verbs["commit"] = "authored"
         let requested = Set(words.compactMap { verbs[$0] ?? (contributions.contains($0) ? $0 : nil) })
         if asked.isEmpty && words.count == 1 && !words.isDisjoint(with:["what","who","why","where","when","how","which"]) {
             return clarify("Which part would you like me to clarify?")
         }
         let usable = claims.filter { c in
-            c.action != "date-denial" && (asked.isEmpty || asked.isSubset(of:c.topic))
+            c.stage != .deniedContribution && c.action != "date-denial" && (asked.isEmpty || asked.isSubset(of:c.topic))
         }
         let fresh = usable.filter {
             let age = now.timeIntervalSince($0.citation.date)
@@ -365,6 +369,12 @@ public enum Grounding {
             return clarify("Do we have a release confirmation, or is this still work in progress?",[chosen[0].citation])
         }
         for selected in chosen {
+            if let denial = claims.first(where:{ item in
+                let age = now.timeIntervalSince(item.citation.date)
+                return age >= -300 && age <= 30*86400 && deniesCredit(item,selected)
+            }) {
+                return clarify("Can we confirm who owned that part of the work?",[selected.citation,denial.citation])
+            }
             if let denied = denial(of:selected,in:claims,now:now) {
                 return clarify("Can we confirm the corrected date before I use it?",[selected.citation,denied.citation])
             }

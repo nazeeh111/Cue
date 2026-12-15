@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      published_digest:
+        description: "Optional SHA-256 of the public v0.1.0 ZIP to launch and test on this exact revision"
+        type: string
+        required: false
       speech:
         description: "Run the experimental on-device audio and rendered-frame test with system voices"
         type: boolean
@@ -27,12 +31,29 @@ jobs:
           swift --version
           xcodebuild -version
       - name: Test and replay
+        id: replay
         run: |
-          swift test -j 2
+          set -o pipefail
+          mkdir -p .work
+          if ! CUE_REQUIRE_LOOPBACK=1 swift test -j 2 2>&1 | tee .work/results.txt; then
+            grep -E 'error:|failed \(|PermissionError' .work/results.txt | head -n 6 | while IFS= read -r line; do
+              echo "::error::${line:0:210}"
+            done
+            exit 1
+          fi
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          log=Path(".work/results.txt").read_text()
+          for message in re.findall(r'Loopback · [^\r\n]+?\d+ ms',log):
+              print("::notice::"+message)
+          if "ConnectionTests" not in log or "loopback-bind-denied" in log:
+              raise SystemExit("Connection checks are required")
+          PY
           .build/debug/cue-check
           .build/debug/cue-check --soak 90
           .build/debug/cue-check --turns
-          set -o pipefail
+          .build/debug/cue-check --personal
           for corpus in Examples/Questions.tsv Examples/Continuous.tsv; do
             summary=$(.build/debug/cue-check --detect "$corpus" | tail -1)
             echo "::notice::$corpus · $summary"
@@ -42,20 +63,38 @@ jobs:
           ./scripts/package.sh
           codesign --verify --strict --verbose=2 .artifacts/latest/Cue.app
           (cd .artifacts/latest && shasum -a 256 -c *.sha256)
+      - name: Verify and extract the published archive
+        id: published
+        if: github.event_name == 'workflow_dispatch' && inputs.published_digest != ''
+        env:
+          EXPECTED: ${{ inputs.published_digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v0.1.0" --jq .sha)" = "$GITHUB_SHA"
+          mkdir -p .work/downloaded
+          gh release download v0.1.0 --repo "$GITHUB_REPOSITORY" --dir .work/downloaded --pattern 'Cue-0.1.0-arm64.zip*'
+          zip=.work/downloaded/Cue-0.1.0-arm64.zip
+          test "$(shasum -a 256 "$zip" | cut -d' ' -f1)" = "$EXPECTED"
+          python3 scripts/check-package.py "$zip"
+          ditto -x -k "$zip" .work/downloaded
+          echo "app=.work/downloaded/Cue.app/Contents/MacOS/Cue" >> "$GITHUB_OUTPUT"
+          echo "::notice::Verified public v0.1.0 on $GITHUB_SHA · ZIP SHA-256 $EXPECTED"
       - name: Launch the extracted release and check focus
         env:
-          CUE_APP: .artifacts/latest/Cue.app/Contents/MacOS/Cue
+          CUE_APP: ${{ steps.published.outputs.app || '.artifacts/latest/Cue.app/Contents/MacOS/Cue' }}
         run: python3 scripts/window-check.py
       - name: Inspect received window and movie
         id: receiver
         env:
-          CUE_APP: .artifacts/latest/Cue.app/Contents/MacOS/Cue
+          CUE_APP: ${{ steps.published.outputs.app || '.artifacts/latest/Cue.app/Contents/MacOS/Cue' }}
         continue-on-error: true
         run: python3 scripts/window-check.py --share-probe
       - name: Inspect the Presentation window through a synthetic source
         id: presentation
         env:
-          CUE_APP: .artifacts/latest/Cue.app/Contents/MacOS/Cue
+          CUE_APP: ${{ steps.published.outputs.app || '.artifacts/latest/Cue.app/Contents/MacOS/Cue' }}
         continue-on-error: true
         run: python3 scripts/window-check.py --through-presenter
       - name: Check decoded WebRTC video and its recording
@@ -72,6 +111,10 @@ jobs:
             echo "::error::$(tail -1 .verification-error)"
             exit 1
           }
+      - name: Render and read the recorded synthetic final events
+        if: always() && steps.replay.outcome == 'success'
+        timeout-minutes: 4
+        run: python3 scripts/hosted-replay.py --trace
       - name: Apple speech through a rendered answer
         id: speech
         if: github.event_name == 'workflow_dispatch' && inputs.speech

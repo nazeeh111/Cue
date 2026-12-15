@@ -221,6 +221,9 @@ final class Lane: @unchecked Sendable {
     func startStreaming(_ token: String) throws {
         var request = URLRequest(url:StreamingTurns.endpoint(for:origin))
         request.setValue("Token \(token)",forHTTPHeaderField:"Authorization")
+        startSocket(request)
+    }
+    func startSocket(_ request: URLRequest) {
         let session = Transport.ephemeral()
         self.session = session
         let task = session.webSocketTask(with:request)

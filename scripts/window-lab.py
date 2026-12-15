@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Assemble a debug-only visual test bundle. Launch it from Finder.
 
-The test entry point bypasses real profiles, network, account access, speech and
-device permissions. It exercises only the sample screens, then exits.
+The lab bypasses real profiles, accounts and device permissions. It uses
+only the sample windows, with optional synthetic speech or timed events.
 """
 import argparse
 import json
@@ -17,6 +17,7 @@ parser = argparse.ArgumentParser()
 voices=parser.add_mutually_exclusive_group()
 voices.add_argument("--audio",action="store_true",help="Add the generated synthetic fixtures to the local lab only")
 voices.add_argument("--apple-voices",action="store_true",help="Use the separately generated macOS test voices")
+voices.add_argument("--trace",action="store_true",help="Render timed synthetic finals without recognition")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 source = root/".build"/"debug"/"Cue"
@@ -34,6 +35,13 @@ with tempfile.TemporaryDirectory(prefix="Cue-view-") as work:
     info={"CFBundleIdentifier":identifier,"CFBundleExecutable":binary.name,
           "CFBundlePackageType":"APPL","CFBundleVersion":"1","CFBundleName":app.stem,
           "LSMinimumSystemVersion":"26.0","NSHighResolutionCapable":True}
+    if args.trace:
+        resources=app/"Contents"/"Resources"
+        resources.mkdir()
+        trace=json.loads((root/"Examples"/"Replay.json").read_text())
+        (resources/"turns.json").write_text(json.dumps(trace["stamps"]))
+        for name in ("synthetic","noise"):
+            (resources/(name+".json")).write_text(json.dumps(trace[name]))
     if args.audio or args.apple_voices:
         from voices import SCRIPT
         source_dir = root/".work"/("system-voices" if args.apple_voices else "speech")

@@ -95,6 +95,10 @@ extension Grounding {
         if let denied = denial(of:claim,in:fresh,now:now) {
             return ask("Can we confirm the corrected date before I use it?",[claim.citation,denied.citation])
         }
+        if claim.stage == .deniedContribution {
+            let others = fresh.first(where:{ deniesCredit(claim,$0) }).map { [$0.citation] } ?? []
+            return ask("Can we confirm who owned that part of the work?",[claim.citation] + others)
+        }
         if claim.stage == .uncertain {
             return ask("Can we confirm what’s live in production and what’s still planned?",[claim.citation])
         }

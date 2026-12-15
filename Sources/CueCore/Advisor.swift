@@ -93,17 +93,7 @@ public struct ProviderConfig: Equatable, Sendable {
                 case .openAI,.ollama:
                     let key = advisor == .openAI ? try Credential.assistant.read() : nil
                     let request = try chatRequest(input,key:key)
-                    let session = transport()
-                    defer { session.invalidateAndCancel() }
-                    let (bytes,response) = try await session.bytes(for:request)
-                    try CueError.check(response)
-                    var stream = Wire()
-                    for try await line in bytes.lines {
-                        try Task.checkCancellation()
-                        if try stream.push(line) { onToken() }
-                        if stream.done { break }
-                    }
-                    text = try stream.finish()
+                    text = try await Self.readStream(request,session:transport(),onToken:onToken)
                 }
                 try Task.checkCancellation()
                 return try input.accept(text)
@@ -117,6 +107,26 @@ public struct ProviderConfig: Equatable, Sendable {
             return result
         }
     }
+    /// Explicit cancellation closes a pending read even when the server stops
+    /// between tokens without sending a final event.
+    static func readStream(_ request: URLRequest, session: URLSession,
+                           onToken: @Sendable @escaping () -> Void = {}) async throws -> String {
+        try await withTaskCancellationHandler(operation:{
+            defer { session.invalidateAndCancel() }
+            try Task.checkCancellation()
+            let (bytes,response) = try await session.bytes(for:request)
+            try CueError.check(response)
+            var stream = Wire()
+            for try await line in bytes.lines {
+                try Task.checkCancellation()
+                if try stream.push(line) { onToken() }
+                if stream.done { break }
+            }
+            try Task.checkCancellation()
+            return try stream.finish()
+        },onCancel:{ session.invalidateAndCancel() })
+    }
+
     public func chatRequest(_ input: Selection, key: String?) throws -> URLRequest {
         guard [.ollama,.openAI].contains(advisor), !model.trimmed.isEmpty, model.count <= 120 else { throw CueError.invalid }
         let endpoint = advisor == .openAI ? "https://api.openai.com/v1/chat/completions" : "http://127.0.0.1:11434/v1/chat/completions"

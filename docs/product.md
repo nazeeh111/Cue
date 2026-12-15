@@ -68,6 +68,43 @@ The [Poteto field manual](https://poteto.fyi/en/prompts/) informed the evaluatio
 
 Prefer a single presentation window. Window capture through an explicit [ScreenCaptureKit filter](https://developer.apple.com/documentation/screencapturekit/sccontentfilter) can be tested independently. For full displays or unknown modes, remove all private Cue windows before sharing and prevent accidental reopening until the user intentionally unlocks. Additional monitors require checking mirroring. Never claim to hide process, menu, recording indicators or camera images.
 
+## How a meeting moves through Cue
+
+The interface is organized around three actions. **Ask** works before recording and on a call. **Start meeting** opens input selection, billing notices and consent before any listening. **Float answer** puts away the setup window and keeps a fixed 424 × 192 point card available. A 1060 × 738 point workspace gives personal work and team evidence separate columns. At compact width the profile preview moves below the editor. The two decorative voice traces stay still even during capture. The status text and menu indicate what is actually running.
+
+| Step | Implementation | Check that matters |
+| --- | --- | --- |
+| Choose a role | [Profile](../Sources/CueCore/Profile.swift), [work review](../Sources/CueCore/WorkReview.swift), [approved answers](../Sources/CueCore/ProfileExamples.swift) | Preview one question in two workspaces. A private topic, disabled card or missing subject cannot silently become a personal claim. |
+| Get agreement | [Audio setup](../Sources/Cue/AudioSetup.swift), [capture](../Sources/CueCore/Audio.swift) | Changing the voice inputs or engine resets consent. An unavailable single-app selection cannot silently expand to all applications. |
+| Separate voices | [Apple speech and WebSocket input](../Sources/CueCore/Audio.swift), [utterance assembly](../Sources/CueCore/StreamingTurns.swift) | A final provider segment can still be mid-question. Detect the boundary and label a speaker change. An unidentified call is a mix. |
+| Find proof | [Read-only sources](../Sources/CueCore/Sources.swift), [commit credit](../Sources/CueCore/CommitFeed.swift), [visible text](../Sources/Cue/WindowText.swift) | The cited line opens at the exact revision. A matching login proves authorship only. A stale or filtered source is insufficient. |
+| Form an answer | [Evidence rules](../Sources/CueCore/Grounding.swift), [conversation](../Sources/CueCore/Meeting.swift) | Resolve the actual action and subject. A disputed number, role, deployment environment or date changes the output into a question. |
+| Keep the reply readable | [Answer view](../Sources/Cue/Reading.swift), [window controller](../Sources/Cue/Entry.swift) | Leave keyboard focus alone. Keep one suggestion in view, surface changes immediately and show prior evidence only when still allowed. |
+| Check sharing | [Presentation](../Sources/Cue/Presenter.swift), [synthetic slide](../Sources/Cue/ShareProbe.swift), [receiver](../Sources/CueCore/Receiver.swift) | Require a readable control, visible slide, no cue text and a clear center in sampled frames. Verify the actual receiving app independently. |
+| Finish | [Session controls](../Sources/Cue/Desk.swift) | Stop new input and cancel pending work. Clear working data independently from profiles and credentials. |
+
+### What makes an answer personal
+
+A saved workspace is explicit, scoped memory. The user can rehearse an introduction, vocabulary, current priorities, working style, education, tools and examples of their own work. An alias changes retrieval while the quote remains intact. An answer card can have several prompts, a natural reply and a shorter alternative. An import produces a reviewable draft. Cue must not copy a résumé bullet into a first-person sentence without knowing who did the work.
+
+**Evidence takes priority over eloquence.** A general model can sound fluent while repeating a superseded date. Cue’s optional providers receive a bounded evidence selection task. They cannot publish prose to the reading surface. This protects against one observed failure of the system-model baseline. It limits the range of questions Cue can answer from unstructured material. Profile authoring and manual correction are part of the product.
+
+### What counts as a fair comparison
+
+[Cluely’s Live Insights guide](https://docs.cluely.com/feature/liveinsights) describes session controls, typed requests, custom modes and suggestions from the transcript. Its [pricing page](https://cluely.com/pricing) distinguishes ordinary meeting features and additional sharing features. Compare a specific version and plan. A vendor statement or a local preview cannot establish what another person saw.
+
+NexQ has separate decisions for [detecting a question](https://github.com/naxhq/NexQ/blob/c756e9f796adffd3b4f5154049877b80e618836a/src-tauri/src/intelligence/question_detector.rs) and [acting on early turns](https://github.com/naxhq/NexQ/blob/c756e9f796adffd3b4f5154049877b80e618836a/src/lib/autoAnswer.ts). Measure both. Report errors on each project’s examples before and after tuning. Do not convert a count of internal decisions into claims about distraction or bills.
+
+For native assistance, compare the system recognizer independently from the system language model. Include both a continuing chat and a fresh prompt at each state. A compact prompt and a correct source line can still produce an incorrect reply. Report the model’s actual response and its delay. For the app, a digital frame with the complete supported sentence is the earliest measurable candidate for a usable reply. Only the person speaking can rate its naturalness.
+
+### What blocks expansion
+
+- Before advertising a new language, repeat transcription, intent, negation, correction and attribution checks in that language.
+- Before labeling a new capture mode as supported, observe the actual receiver and recording across app and OS versions. Track failures on display switches and expired permissions.
+- Before enabling a new provider, verify real sample output, cancellation, bounded responses, outage handling, billing disclosure and the destination of shared data.
+- Before adding automatic memory, require a review surface, workspace boundaries, expiration, reliable deletion and a way to explain why a past event was retrieved.
+- Before advertising performance superiority, collect consented comparisons on unseen questions with identical evidence, audio and a blinded human review. Keep missing, wrong and slow answers in the denominator.
+
 ## Acceptance matrix
 
 | Dimension | Required trial | Report |

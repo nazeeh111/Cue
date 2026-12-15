@@ -1,0 +1,29 @@
+{
+  "stamps": [
+    {"lane": 0, "start": 0.4, "end": 2.144},
+    {"lane": 1, "start": 1.664, "end": 4.24},
+    {"lane": 0, "start": 4.99, "end": 6.894},
+    {"lane": 1, "start": 8.894, "end": 10.398},
+    {"lane": 1, "start": 11.598, "end": 14.142},
+    {"lane": 0, "start": 13.542, "end": 15.686},
+    {"lane": 1, "start": 15.336, "end": 16.664}
+  ],
+  "synthetic": [
+    {"lane": 0, "start": 0.32, "end": 2.96, "submitted": 3.96, "text": "I built the search index."},
+    {"lane": 1, "start": 1.46, "end": 4.88, "submitted": 5.88, "text": "What did you build for search, and what did the team ship?"},
+    {"lane": 0, "start": 5, "end": 7.04, "submitted": 7.8, "text": "Let me check the release note."},
+    {"lane": 1, "start": 8.78, "end": 10.64, "submitted": 11.56, "text": "The team shipped search yesterday."},
+    {"lane": 1, "start": 11.54, "end": 14.48, "submitted": 15.48, "text": "Correction, the team plans to ship search on Monday."},
+    {"lane": 0, "start": 13.52, "end": 15.68, "submitted": 16.36, "text": "I designed the export panel."},
+    {"lane": 1, "start": 15.2, "end": 16.76, "submitted": 17.4, "text": "Who designed the export panel?"}
+  ],
+  "noise": [
+    {"lane": 0, "start": 0.3, "end": 2.52, "submitted": 3.52, "text": "I built the search index."},
+    {"lane": 1, "start": 1.44, "end": 4.44, "submitted": 5.44, "text": "What did you build for search, and what did the team ship?"},
+    {"lane": 0, "start": 5.04, "end": 6.6, "submitted": 7.36, "text": "Let me check the release note."},
+    {"lane": 1, "start": 8.88, "end": 10.38, "submitted": 11.2, "text": "The team ships searched yesterday."},
+    {"lane": 1, "start": 11.52, "end": 14.1, "submitted": 15.04, "text": "Correction, the team plans to ship search on Monday."},
+    {"lane": 0, "start": 13.68, "end": 16.02, "submitted": 16.96, "text": "I designed the export panel."},
+    {"lane": 1, "start": 15.18, "end": 16.92, "submitted": 17.92, "text": "Who designed the export panel?"}
+  ]
+}

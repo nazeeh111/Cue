@@ -9,6 +9,7 @@ import Vision
     private struct Stamp: Decodable { let start,end:Double; let lane:Int }
     private struct Sample: Encodable {
         var name: String
+        var input = "Apple speech audio"
         var finals = 0
         var partials = 0
         var overlaps = 0
@@ -31,8 +32,9 @@ import Vision
               let stampFile = Bundle.main.url(forResource:"turns",withExtension:"json") else { return }
         // The disposable hosted runner may lack Apple's en-US asset. This
         // explicitly requested CI path does not install anything for Finder users.
+        let replay = Bundle.main.url(forResource:"synthetic",withExtension:"json") != nil
         let environment = ProcessInfo.processInfo.environment
-        if environment["GITHUB_ACTIONS"] == "true", environment["CUE_TEST_ENGLISH_ASSET"] == "1",
+        if !replay, environment["GITHUB_ACTIONS"] == "true", environment["CUE_TEST_ENGLISH_ASSET"] == "1",
            !(await SpeechAssets.installed()) {
             do { try await SpeechAssets.install() }
             catch { throw CueError.speech }
@@ -51,12 +53,13 @@ import Vision
         }
 
         for name in ["synthetic","noise"] {
-            guard let audio = Bundle.main.url(forResource:name,withExtension:"wav") else { throw CueError.invalid }
+            guard let source = Bundle.main.url(forResource:name,withExtension:replay ? "json" : "wav") else { throw CueError.invalid }
             desk.erase()
             desk.meeting = Meeting()
             desk.demoStep = 1
             try apply(Rehearsal.first)
             var item = Sample(name:name)
+            if replay { item.input = "Timed final events" }
             var previousCount = 0
             var questionEnd: UInt64?, questionFinal: UInt64?, revision: UInt64?
             var files = [URL]()
@@ -88,7 +91,8 @@ import Vision
                 if reply.kind == .clarify && reply.evidence.count == 2 { item.caughtConflict = true }
                 if reply.words == "I designed the export panel." { item.lastQuestion = true }
             }
-            for try await event in FixtureStream.play(audio) {
+            let events = replay ? try FixtureStream.replay(source) : FixtureStream.play(source)
+            for try await event in events {
                 switch event {
                 case .submitted(let seconds,let nanos):
                     if questionEnd == nil && seconds >= stamps[1].end { questionEnd = nanos }

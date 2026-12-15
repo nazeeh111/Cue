@@ -9,7 +9,7 @@ extension Meeting {
               (profile?.expand(reply.question) ?? reply.question) == reply.question else { return nil }
         let current = claims.filter { item in
             let age = now.timeIntervalSince(item.citation.date)
-            return age >= -300 && age <= 30*86400 && item.stage != .uncertain &&
+            return age >= -300 && age <= 30*86400 && item.stage != .uncertain && item.stage != .deniedContribution &&
                 item.citation.origin != .profile && item.citation.origin != .screen
         }
         let anchors = current.filter { reply.evidence.contains($0.citation) }

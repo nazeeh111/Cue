@@ -11,10 +11,10 @@ if (root/"result.txt").read_text()!="Completed":
     raise SystemExit("The window experiment did not complete")
 for variant in ("synthetic","noise"):
     r=json.loads((root/f"{variant}-timing.json").read_text())
-    print(variant,r["finals"],"finals",r["partials"],"partials",r["overlaps"],"overlaps",r["visible"],"frame matches")
+    print(r["input"],variant,r["finals"],"finals",r["partials"],"partials",r["overlaps"],"overlaps",r["visible"],"frame matches")
     for field in ["questionToFinalMS","finalToFrameMS","questionToFrameMS","updateToFrameMS"]:
         print(field,round(r[field],2) if field in r else "missing")
-    if not (r.get("questionToFrameMS",0)>0 and r.get("updateToFrameMS",0)>0 and r["quotedLine"]==3
+    if not (r.get("finals")==7 and r.get("questionToFrameMS",0)>0 and r.get("updateToFrameMS",0)>0 and r["quotedLine"]==3
             and r["previousRevision"] and r["nextRevision"] and r["previousRevision"]!=r["nextRevision"]
             and r["caughtConflict"] and r["recovered"] and r["lastQuestion"] and r["visible"]==[True]*5):
         raise SystemExit("Check failed for "+variant)
