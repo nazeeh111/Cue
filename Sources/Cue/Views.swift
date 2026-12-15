@@ -258,28 +258,3 @@ struct Shortcut: View {
     let keys: String
     var body: some View { HStack { Text(name); Spacer(); Text(keys).monospacedDigit() } }
 }
-
-struct ConversationView: View {
-    @ObservedObject var desk: Desk
-    var limit = 600
-    var body: some View {
-        if desk.meeting.turns.isEmpty && desk.meeting.partials.isEmpty {
-            Text("No conversation yet. Start listening with consent or try the sample.").foregroundStyle(.secondary)
-        } else {
-            Text("\(desk.meeting.turns.count) turns · \(desk.meeting.interruptions) overlap\(desk.meeting.interruptions == 1 ? "" : "s") · \(desk.meeting.filtered) withheld").foregroundStyle(.secondary)
-            ForEach([Origin.microphone,.system],id:\.self) { origin in
-                if let partial = desk.meeting.partials[origin] {
-                    Text("\(origin == .microphone ? "You" : "Call") · \(partial)…").foregroundStyle(.secondary)
-                }
-            }
-            LazyVStack(alignment:.leading,spacing:16) {
-                ForEach(Array(desk.meeting.turns.suffix(limit).reversed()),id:\.id) { turn in
-                    VStack(alignment:.leading,spacing:4) {
-                        Text("\(Timecode.format(turn.start))   \(turn.speaker)\(turn.interruption ? " · Overlap" : "")").font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                        Text(turn.text).fixedSize(horizontal:false,vertical:true)
-                    }
-                }
-            }
-        }
-    }
-}

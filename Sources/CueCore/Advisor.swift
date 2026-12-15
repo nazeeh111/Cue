@@ -7,7 +7,7 @@ public enum Advisor: String, CaseIterable, Sendable {
     case codex = "Codex CLI"
     case ollama = "Ollama"
     case openAI = "OpenAI API"
-    public var external: Bool { self == .codex || self == .openAI }
+    public var external: Bool { self == .codex || self == .openAI || self == .ollama }
 }
 
 public struct Selection: Sendable {
@@ -56,6 +56,10 @@ public struct ProviderConfig: Equatable, Sendable {
         return Date().timeIntervalSince(start)
     }
     public func rank(_ input: Selection, onToken: @Sendable @escaping () -> Void = {}) async throws -> Citation? {
+        try await rank(input,transport:{ Transport.ephemeral() },onToken:onToken)
+    }
+    func rank(_ input: Selection,transport: @escaping @Sendable () -> URLSession,
+              onToken: @Sendable @escaping () -> Void = {}) async throws -> Citation? {
         let timeout: UInt64 = advisor == .codex ? 25 : 12
         return try await withThrowingTaskGroup(of: Citation?.self) { group in
             group.addTask {
@@ -87,7 +91,7 @@ public struct ProviderConfig: Equatable, Sendable {
                 case .openAI,.ollama:
                     let key = advisor == .openAI ? try Credential.assistant.read() : nil
                     let request = try chatRequest(input,key:key)
-                    let session = Transport.ephemeral()
+                    let session = transport()
                     defer { session.invalidateAndCancel() }
                     let (bytes,response) = try await session.bytes(for:request)
                     try CueError.check(response)

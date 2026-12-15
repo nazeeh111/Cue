@@ -91,6 +91,7 @@ struct EditProfile: View {
     @State private var remember = false
     @State private var loaded = false
     @State private var importError = ""
+    @State private var answerMessage = ""
     private var draft: Binding<Profile> {
         Binding(get:{ desk.draft },set:{ desk.draft = $0; dirty = true; preview = nil; desk.profileMessage = "" })
     }
@@ -99,6 +100,7 @@ struct EditProfile: View {
             HStack {
                 Menu {
                     Button("New workspace") { switchTo(Profile()) }
+                    Button("Try an example") { switchTo(.example()) }
                     ForEach(desk.library.profiles) { item in
                         Button(item.workspace) { switchTo(item) }
                     }
@@ -119,6 +121,13 @@ struct EditProfile: View {
             }
             .confirmationDialog("Discard unsaved profile edits?",isPresented:$confirmNew) {
                 Button("Discard edits",role:.destructive) { if let destination { load(destination) } }
+            }
+            if desk.canChangeProfile && desk.draft.introduction.isEmpty && desk.draft.points.isEmpty &&
+                desk.draft.facts.isEmpty && desk.identity == nil {
+                HStack {
+                    Text("Want to see how a profile works?").foregroundStyle(.secondary)
+                    Button("Try a fictional example") { switchTo(.example()) }.buttonStyle(.link)
+                }
             }
             if !desk.canChangeProfile {
                 Text("Clear the current session before changing personal context. This keeps workspaces separate.").foregroundStyle(.secondary)
@@ -212,6 +221,19 @@ struct EditProfile: View {
         VStack(alignment:.leading,spacing:12) {
             Text("Use a question you expect and an answer you would actually say. Separate alternative questions with a vertical bar. Release status always goes through evidence checks.")
                 .foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+            HStack {
+                Button("Add a question") { draft.wrappedValue.points.insert(TalkingPoint(),at:0) }
+                Button("Import questions…") { importQuestions() }
+                Spacer()
+                Text("\(desk.draft.points.filter(\.enabled).count) enabled · \(desk.draft.points.count) of 100")
+                    .font(.callout).foregroundStyle(.secondary)
+            }.disabled(desk.draft.points.count >= 100)
+            DisclosureGroup("Import format") {
+                Text("Use a plain text or Markdown file with adjacent lines. Imported answers stay off until you review and enable them.")
+                    .font(.callout).foregroundStyle(.secondary)
+                Text("Q: How do you test a change?\nA: I start with a case we got wrong.\nShort: I check a past mistake.").font(.system(.callout,design:.monospaced))
+            }
+            if !answerMessage.isEmpty { Text(answerMessage).font(.callout).foregroundStyle(.secondary) }
             ForEach(draft.points) { point in
                 VStack(alignment:.leading,spacing:10) {
                     HStack {
@@ -231,8 +253,8 @@ struct EditProfile: View {
                     field("Short version · optional",prompt:"One line in your voice",text:point.short)
                 }.padding(16).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:12))
             }
-            Button("Add a question") { draft.wrappedValue.points.append(TalkingPoint()) }
         }
+
     }
     private var boundaries: some View {
         VStack(alignment:.leading,spacing:16) {
@@ -260,10 +282,30 @@ struct EditProfile: View {
         dirty = false
         preview = nil
         tab = 0
+        question = "Tell me about yourself"
+        importError = ""
+        answerMessage = ""
         remember = desk.library.profiles.contains(where:{ $0.id == value.id })
+        if value.workspace == "Example · Orchard" {
+            preview = value.preview(question)
+            desk.profileMessage = "Fictional example · Review the draft or choose New workspace to start fresh."
+        } else { desk.profileMessage = "" }
     }
     private func test() {
         preview = desk.draft.preview(question)
+    }
+    private func importQuestions() {
+        let picker = NSOpenPanel()
+        picker.title = "Select questions you have permission to use"
+        picker.allowedContentTypes = [.plainText,UTType(filenameExtension:"md") ?? .plainText]
+        guard picker.runModal() == .OK,let url = picker.url else { return }
+        do {
+            let text = try Reading.importText(url,forAnswers:true)
+            let items = try desk.draft.importAnswers(text)
+            draft.wrappedValue.points.append(contentsOf:items)
+            answerMessage = "Added \(items.count) disabled answers. Review each one before enabling it."
+        } catch let error as ProfileProblem { answerMessage = error.rawValue }
+        catch { answerMessage = "Use a readable text or Markdown file under 80 KB." }
     }
     private func importLocal() {
         let picker = NSOpenPanel()
@@ -281,9 +323,11 @@ struct EditProfile: View {
 }
 
 enum Reading {
-    static func importText(_ url: URL) throws -> String {
+    static func importText(_ url: URL,forAnswers: Bool = false) throws -> String {
         let pathExtension = url.pathExtension.lowercased()
         guard url.isFileURL, ["txt","md","pdf"].contains(pathExtension) else { throw CueError.invalid }
+        guard !forAnswers || pathExtension != "pdf" else { throw CueError.invalid }
+        try NoteReader.validateParent(url)
         let stem = url.deletingPathExtension().lastPathComponent
         try NoteReader.validate(stem+".md")
         let values = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
@@ -296,6 +340,7 @@ enum Reading {
             text = content
         } else { text = try String(contentsOf:url,encoding:.utf8) }
         guard text.utf8.count <= 80_000 else { throw CueError.tooLarge }
+        if forAnswers { return text }
         let filtered = CueCore.Document(key:"import",origin:.document,label:"Draft",text:text)
         return filtered.citations.map(\.quote).joined(separator:"\n")
     }

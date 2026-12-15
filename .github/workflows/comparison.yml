@@ -25,7 +25,7 @@ jobs:
         run: |
           rustc --version
           cargo --version
-          python3 scripts/nexq-detect.py --corpus Examples/Questions.tsv
+          python3 scripts/nexq-detect.py --corpus Examples/Questions.tsv Examples/Continuous.tsv
       - name: Compare the pinned early-turn policy
         run: |
           node_bin=$(find "$RUNNER_TOOL_CACHE/node" -type f -name node -path '*/24.*/x64/bin/node' | sort -V | tail -n 1)

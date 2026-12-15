@@ -6,6 +6,9 @@ public struct Meeting {
     public var name: String
     public var automatic = true
     public var retention: TimeInterval = 1800
+    public var readingTime: TimeInterval = 4
+    private var readingInterval: TimeInterval { min(30,max(1,readingTime)) }
+    private var subject = Set<String>()
     public private(set) var paused = false
     public private(set) var hidden = false
     public private(set) var turns = [Turn]()
@@ -24,9 +27,13 @@ public struct Meeting {
     private var mode = QuickAction.answer
     private var askedAt = Date.distantPast
     private var pendingAt = Date.distantPast
+    private var remoteFirstPerson = false
+    private var pendingRemote = false
     private var partialDates = [Origin:Date]()
     private var removedAt = Set<String>()
     private var turnDates = [String:Date]()
+    // Keep only hashes of manually discarded IDs, never their text.
+    private var discarded = Set<String>()
     public private(set) var profile: Profile?
     private var personal = [Claim]()
     private var spoken = [Claim]()
@@ -41,17 +48,21 @@ public struct Meeting {
     public mutating func apply(_ identity: Profile?) {
         // Crossing workspaces always drops previous working state.
         let prior = generation
-        let options = (hidden,automatic,retention)
+        let options = (hidden,automatic,retention,readingTime)
         self = Meeting(name:identity?.name ?? "Nazeeh")
-        (hidden,automatic,retention) = options
+        (hidden,automatic,retention,readingTime) = options
         generation = prior &+ 1
         profile = identity
         personal = identity?.statements.flatMap { Grounding.parse($0,name:name) } ?? []
     }
     private func resolve(_ question: String,at date: Date,preferred: String? = nil) -> Reply {
+        if remoteFirstPerson {
+            return Reply(words:"Can we clarify whose contribution we’re discussing?",kind:.clarify,evidence:[],question:question)
+        }
         if mode != .answer { return Grounding.assist(mode,turns:turns,claims:claims,now:date) }
         let prompt = profile?.expand(question) ?? question
-        let local = Grounding.resolve(question:prompt,claims:claims,name:name,now:date,preferred:preferred)
+        let answer = Grounding.resolve(question:prompt,claims:claims,name:name,now:date,preferred:preferred,context:subject)
+        let local = Reply(words:answer.words,kind:answer.kind,evidence:answer.evidence,question:question)
         if let approved = profile?.personalReply(to:question) {
             let conflict = local.kind == .clarify && local.evidence.count >= 2
             if !conflict { return approved }
@@ -83,6 +94,7 @@ public struct Meeting {
         dismissed = question?.words.joined(separator:" ") ?? ""
         dismissedAt = date
         reply = nil
+        subject.removeAll()
         question = nil
         pending = nil
         holding = false
@@ -91,9 +103,9 @@ public struct Meeting {
     }
     public mutating func erase() {
         let old = generation
-        let config = (automatic,retention,hidden)
+        let config = (automatic,retention,hidden,readingTime)
         self = Meeting(name:name)
-        (automatic,retention,hidden) = config
+        (automatic,retention,hidden,readingTime) = config
         generation = old &+ 1
         paused = true
     }
@@ -121,7 +133,7 @@ public struct Meeting {
         if pending == nil && !paused { pending = savedPending }
         if !holding && !paused && date >= nextUpdate, let latest = pending {
             pending = nil
-            ask(latest,at:date,force:true)
+            ask(latest,at:date,force:true,remote:pendingRemote)
         }
     }
 
@@ -149,9 +161,17 @@ public struct Meeting {
     }
 
     public mutating func ingest(_ incoming: Turn, at date: Date = Date()) {
-        guard !paused, incoming.channel.isSpeech else { return }
+        guard !paused, incoming.channel.isSpeech, incoming.start.isFinite, incoming.end.isFinite,
+              incoming.start >= 0, incoming.end >= incoming.start,
+              discarded.isEmpty || !discarded.contains(Safety.digest(Data(incoming.id.utf8))) else { return }
         partials[incoming.channel] = nil
-        guard profile?.blocks(incoming.text) != true, let clean = Safety.clean(incoming.text) else { filtered += 1; return }
+        guard profile?.blocks(incoming.text) != true, let clean = Safety.clean(incoming.text) else {
+            filtered += 1
+            if incoming.final, let old = turns.first(where:{ $0.id == incoming.id }), !old.edited {
+                forgetTurn(incoming.id,at:date)
+            }
+            return
+        }
         guard incoming.final else {
             partials[incoming.channel] = clean
             partialDates[incoming.channel] = date
@@ -161,13 +181,13 @@ public struct Meeting {
         var turn = incoming
         turn.text = clean
         if let existing = turns.firstIndex(where: { $0.id == turn.id }) {
-            guard turns[existing].text != turn.text else { suppressed += 1; return }
-            if turns[existing].text.words == turn.text.words { suppressed += 1; return }
-            let replaced = turns.remove(at:existing)
-            if question == replaced.text && !Grounding.isQuestion(turn.text) {
-                dismiss(at:date)
-            }
-            spoken.removeAll { $0.citation.revision == turn.id }
+            let prior = turns[existing]
+            guard !prior.edited, prior.text.words != turn.text.words || prior.speaker != turn.speaker ||
+                    prior.channel != turn.channel else { suppressed += 1; return }
+            // Streaming revisions have the same identity. A revision is not a
+            // second interruption and must not renew the retention deadline.
+            updateTurn(existing,with:turn,at:date)
+            return
         }
         if turns.suffix(16).contains(where: {
             abs($0.start - turn.start) < 2 && $0.text.words == turn.text.words
@@ -188,20 +208,38 @@ public struct Meeting {
             let oldest = turns.removeFirst()
             turnDates[oldest.id] = nil
             spoken.removeAll { $0.citation.revision == oldest.id }
+            if let r = reply, (r.prior+r.evidence).contains(where: { $0.revision == oldest.id }) { dismiss(at:date) }
         }
-        if Grounding.isQuestion(clean) {
+        if isQuestion(clean) {
             if automatic && turn.channel == .system {
-                if turns.contains(where: { $0.channel == .system && $0.start > turn.start && Grounding.isQuestion($0.text) }) {
+                if turns.contains(where: { $0.channel == .system && $0.start > turn.start && isQuestion($0.text) }) {
                     suppressed += 1; return
                 }
-                ask(clean,at:date)
+                ask(clean,at:date,remote:true)
             }
             return
         }
+        indexTurn(turn,date:date)
+        reconcile(at:date)
+    }
+
+    private func isQuestion(_ text: String) -> Bool {
+        if Grounding.isQuestion(text) { return true }
+        let parts = text.words
+        let prefix = name.words
+        guard !prefix.isEmpty,parts.starts(with:prefix) else { return false }
+        return Grounding.isQuestion(parts.dropFirst(prefix.count).joined(separator:" "))
+    }
+
+    private mutating func indexTurn(_ turn: Turn,date: Date) {
+        guard !isQuestion(turn.text) else { return }
         let cite = Citation(origin:turn.channel,label:turn.speaker,revision:turn.id,line:1,
-                            quote:clean,date:date,time:turn.start)
+                            quote:turn.text,date:date,time:turn.start,edited:turn.edited)
         for parsed in Grounding.parse(cite,name:name) {
-            if parsed.corrects {
+            // The built-in recognizer labels the entire remote mix "Call".
+            // Without a distinct tag, one caller cannot retract another's statement.
+            let individual = cite.origin == .microphone || cite.label != "Call"
+            if parsed.corrects && individual {
                 // Explicitly corrected speech can supersede that speaker's own earlier
                 // statement. It cannot erase another participant or a written source.
                 spoken.removeAll {
@@ -210,34 +248,87 @@ public struct Meeting {
                     (Grounding.status($0) == Grounding.status(parsed)) && $0.owner == parsed.owner
                 }
             }
-            if !spoken.contains(where: { $0.corrects && ($0.citation.time ?? 0) > turn.start &&
+            if !individual || !spoken.contains(where: { $0.corrects && ($0.citation.time ?? 0) > turn.start &&
                 $0.citation.label == cite.label && $0.citation.origin == cite.origin &&
                 Grounding.overlap($0,parsed) && $0.owner == parsed.owner && Grounding.status($0) == Grounding.status(parsed)
             }) { spoken.append(parsed) }
         }
-        reconcile(at:date)
+    }
+
+    private mutating func rebuildSpeech() {
+        spoken.removeAll(keepingCapacity:true)
+        for t in turns {
+            if let date = turnDates[t.id] { indexTurn(t,date:date) }
+        }
+    }
+
+    private mutating func updateTurn(_ index: Int,with updated: Turn,at date: Date) {
+        let original = turns[index]
+        let wasQuestion = original.text == question
+        let waiting = original.text == pending
+        var corrected = updated
+        corrected.interruption = original.interruption
+        turns[index] = corrected
+        rebuildSpeech()
+        if waiting { pending = nil }
+        if wasQuestion { dismiss(at:date) }
+        let newQuestion = isQuestion(updated.text) && updated.channel == .system
+        if newQuestion && automatic && (wasQuestion || waiting || !isQuestion(original.text)) && !paused {
+            ask(updated.text,at:date,force:wasQuestion,remote:true)
+        } else {
+            reconcile(at:date)
+        }
+        // A manual edit can remove sensitive text. Don't retain an older version.
+        if updated.edited { reply?.prior.removeAll { $0.revision == updated.id } }
+    }
+
+    public mutating func edit(_ id: String,text: String,channel: Origin,speaker: String,at date: Date = Date()) throws {
+        guard channel.isSpeech, let index = turns.firstIndex(where: { $0.id == id }),
+              let heard = turnDates[id], date.timeIntervalSince(heard) < retention else { throw CueError.invalid }
+        guard let clean = Safety.clean(text), profile?.blocks(clean) != true else { throw CueError.blocked }
+        var next = turns[index]
+        if channel == .microphone { next.speaker = "You" }
+        else {
+            guard let who = Safety.clean(speaker),who.count <= 36,profile?.blocks(who) != true,
+                  !["you","i","me",name.lowercased()].contains(who.lowercased()) else { throw CueError.invalid }
+            next.speaker = who
+        }
+        next.text = clean
+        next.channel = channel
+        next.edited = true
+        updateTurn(index,with:next,at:date)
+    }
+
+    public mutating func forgetTurn(_ id: String,at date: Date = Date()) {
+        guard turnDates.removeValue(forKey:id) != nil else { return }
+        discarded.insert(Safety.digest(Data(id.utf8)))
+        turns.removeAll { $0.id == id }
+        rebuildSpeech()
+        dismiss(at:date)
     }
 
     public mutating func perform(_ action: QuickAction, at date: Date = Date()) {
         guard !paused && !hidden else { return }
         if action == .answer { hotkey(at:date); return }
         mode = action
+        subject.removeAll()
+        remoteFirstPerson = false
         question = action.rawValue
         pending = nil
         askedAt = date
         generation &+= 1
         reply = Grounding.assist(action,turns:turns,claims:claims,now:date)
         changes += 1
-        nextUpdate = date.addingTimeInterval(4)
+        nextUpdate = date.addingTimeInterval(readingInterval)
     }
 
     public mutating func hotkey(at date: Date = Date()) {
-        let latest = turns.last(where: { $0.channel == .system && Grounding.isQuestion($0.text) })
+        let latest = turns.last(where: { $0.channel == .system && isQuestion($0.text) })
         ask(latest?.text ?? question ?? turns.last(where: { $0.channel == .system })?.text ??
-            "What did I build and what is the team status?",at:date,force:true)
+            "What did I build and what is the team status?",at:date,force:true,remote:latest != nil)
     }
 
-    public mutating func ask(_ input: String, at date: Date = Date(), force: Bool = false) {
+    public mutating func ask(_ input: String, at date: Date = Date(), force: Bool = false, remote: Bool = false) {
         guard !paused, let safe = Safety.clean(input) else { return }
         if profile?.blocks(safe) == true {
             dismiss(at:date)
@@ -254,18 +345,26 @@ public struct Meeting {
                 return
             }
             if holding || date < nextUpdate {
-                pending = safe; pendingAt = date; generation &+= 1; return
+                pending = safe; pendingAt = date; pendingRemote = remote; generation &+= 1; return
             }
         }
         pending = nil
         generation &+= 1
+        let terms = Set(safe.words)
+        let explicit = Grounding.topics(profile?.expand(safe) ?? safe,name:name)
+        let referring = !terms.isDisjoint(with:["it","this","that","them","those","when","why","who"])
+        if !explicit.isEmpty || !referring || mode != .answer || reply?.kind == .clarify ||
+            date.timeIntervalSince(askedAt) > 45 || date < askedAt {
+            subject = explicit
+        }
         mode = .answer
+        remoteFirstPerson = remote && !terms.isDisjoint(with:["my","mine","i"]) && terms.isDisjoint(with:["you","your"])
         askedAt = date
         question = safe
         let result = resolve(safe,at:date)
         if reply?.signature != result.signature {
             changes += 1
-            nextUpdate = date.addingTimeInterval(4)
+            nextUpdate = date.addingTimeInterval(readingInterval)
         } else { suppressed += 1 }
         reply = result
     }
@@ -283,7 +382,7 @@ public struct Meeting {
         changes += 1
         reply = Reply(words:revised.words,kind:revised.kind == .clarify ? .clarify : .correction,
                       evidence:revised.evidence,question:q,prior:old.evidence.filter { $0.origin != .screen })
-        nextUpdate = date.addingTimeInterval(4)
+        nextUpdate = date.addingTimeInterval(readingInterval)
     }
 
     /// A model can rank local evidence only. Neither its tokens nor a late result can

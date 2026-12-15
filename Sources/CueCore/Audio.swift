@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import AppKit
 import Speech
 import CoreAudio
 import ScreenCaptureKit
@@ -9,17 +10,50 @@ public enum Transcription: String, CaseIterable, Sendable {
     case deepgram = "Deepgram Nova-3"
 }
 
+/// Selections identify a running process, including its launch date. A terminated
+/// or restarted app requires a new selection instead of widening capture.
+public struct AudioTarget: Hashable, Identifiable, Sendable {
+    public let id: Int32
+    public let bundleID: String
+    public let name: String
+    public let launched: Date
+
+    @MainActor public static func choices() -> [AudioTarget] {
+        NSWorkspace.shared.runningApplications.compactMap { app -> AudioTarget? in
+            guard app.activationPolicy == .regular, !app.isTerminated,
+                  app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+                  let bundle = app.bundleIdentifier, !bundle.isEmpty,
+                  let name = app.localizedName.flatMap(Safety.clean), let date = app.launchDate else { return nil }
+            return AudioTarget(id:app.processIdentifier,bundleID:bundle,name:name,launched:date)
+        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+    }
+    @MainActor var running: Bool {
+        guard let app = NSRunningApplication(processIdentifier:id) else { return false }
+        return !app.isTerminated && app.bundleIdentifier == bundleID && app.launchDate == launched
+    }
+}
+
 public struct Consent: Sendable {
-    public var mic = true
-    public var system = true
+    public var mic = true { didSet { if mic != oldValue { reset() } } }
+    public var system = true { didSet { if system != oldValue { reset() } } }
+    public var restrictToApp = false { didSet { if restrictToApp != oldValue { reset() } } }
+    public var application: AudioTarget? { didSet { if application != oldValue { reset() } } }
     public var confirmed = false
-    public var sendAudio = false
-    public var engine: Transcription = .apple
-    public var limitMinutes = 60
+    public var sendAudio = false { didSet { if sendAudio != oldValue { confirmed = false } } }
+    public var engine: Transcription = .apple { didSet { if engine != oldValue { reset() } } }
+    public var limitMinutes = 60 { didSet { if limitMinutes != oldValue { reset() } } }
+    private mutating func reset() {
+        sendAudio = false
+        confirmed = false
+    }
     public init() {}
     public func validate() throws {
         guard confirmed, mic || system, engine == .apple || sendAudio else { throw CueError.consent }
         guard (1...180).contains(limitMinutes) else { throw CueError.budget }
+        if system && restrictToApp {
+            guard let application, application.id > 0, !application.bundleID.isEmpty,
+                  application.id != ProcessInfo.processInfo.processIdentifier else { throw CueError.application }
+        }
     }
 }
 
@@ -67,7 +101,8 @@ public struct DeepgramDecoder {
                 turns[index].text += " " + token
                 turns[index].end = word.end
             } else {
-                turns.append(Turn(origin,token,at:word.start,duration:word.end-word.start,speaker:name))
+                let identity = "\(origin.rawValue)-\(Int(word.start*1000))-\(name)"
+                turns.append(Turn(origin,token,at:word.start,duration:word.end-word.start,speaker:name,id:identity))
             }
         }
         return turns
@@ -133,9 +168,9 @@ public enum SpeechAssets {
     }
 }
 
-private typealias Report = @Sendable (Result<Turn,Error>) -> Void
+typealias Report = @Sendable (Result<Turn,Error>) -> Void
 
-private final class Lane: @unchecked Sendable {
+final class Lane: @unchecked Sendable {
     let origin: Origin
     let report: Report
     private let buffers = AsyncStream<AVAudioPCMBuffer>.makeStream(bufferingPolicy:.bufferingOldest(80))
@@ -227,6 +262,16 @@ private final class Lane: @unchecked Sendable {
             } catch { if !Task.isCancelled { report(.failure(error)) } }
         }
     }
+    #if CUE_SPEECH_TRIAL
+    // A finite on-disk synthetic feed can flush the analyzer after the last frame.
+    // Live Pause still cancels immediately, without draining buffered speech.
+    func finishTrial() async throws {
+        buffers.continuation.finish()
+        await work?.value
+        try await analyzer?.finalizeAndFinishThroughEndOfInput()
+        await listener?.value
+    }
+    #endif
     func stop() {
         buffers.continuation.finish()
         listener?.cancel()
@@ -260,6 +305,7 @@ private final class SystemSound: NSObject, SCStreamOutput, SCStreamDelegate, @un
     private var lanes = [Lane]()
     private var deviceObserver: NSObjectProtocol?
     private var outputID: AudioDeviceID?
+    private var application: AudioTarget?
     private var current: UUID?
     private var deadline: TimeInterval = 0
     private var callback: ((Result<Turn,Error>) -> Void)?
@@ -278,6 +324,7 @@ private final class SystemSound: NSObject, SCStreamOutput, SCStreamDelegate, @un
         guard running else { return }
         if ProcessInfo.processInfo.systemUptime >= deadline { fail(CueError.budget) }
         else if let outputID, Self.device() != outputID { fail(CueError.stopped) }
+        else if let application, !application.running { fail(CueError.application) }
     }
     private func fail(_ error: Error) {
         let report = callback
@@ -312,6 +359,24 @@ private final class SystemSound: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 guard await AVCaptureDevice.requestAccess(for:.audio) else { throw CueError.permission }
             }
             try validate()
+            // Resolve the approved inputs before opening a streaming connection.
+            var audioFilter: SCContentFilter?
+            if settings.system {
+                let content = try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
+                try validate()
+                guard let display = content.displays.first else { throw CueError.permission }
+                if settings.restrictToApp {
+                    guard let target = settings.application, target.running,
+                          let app = content.applications.first(where:{ $0.processID == target.id && $0.bundleIdentifier == target.bundleID }) else {
+                        throw CueError.application
+                    }
+                    application = target
+                    audioFilter = SCContentFilter(display:display,including:[app],exceptingWindows:[])
+                } else {
+                    let own = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
+                    audioFilter = SCContentFilter(display:display,excludingApplications:own,exceptingWindows:[])
+                }
+            }
             let token = settings.engine == .deepgram ? try Credential.streaming.read() : nil
             for origin: Origin in [.microphone,.system] where (origin == .microphone ? settings.mic : settings.system) {
                 let lane = Lane(origin:origin,report:report)
@@ -325,11 +390,7 @@ private final class SystemSound: NSObject, SCStreamOutput, SCStreamDelegate, @un
                 try validate()
             }
             if let lane = lanes.first(where:{ $0.origin == .system }) {
-                let content = try await SCShareableContent.excludingDesktopWindows(true,onScreenWindowsOnly:true)
-                try validate()
-                guard let display = content.displays.first else { throw CueError.permission }
-                let own = content.applications.filter { $0.processID == ProcessInfo.processInfo.processIdentifier }
-                let filter = SCContentFilter(display:display,excludingApplications:own,exceptingWindows:[])
+                guard let filter = audioFilter, application?.running != false else { throw CueError.application }
                 let config = SCStreamConfiguration()
                 config.capturesAudio = true
                 config.excludesCurrentProcessAudio = true
@@ -383,5 +444,6 @@ private final class SystemSound: NSObject, SCStreamOutput, SCStreamDelegate, @un
         stream = nil
         output = nil
         outputID = nil
+        application = nil
     }
 }

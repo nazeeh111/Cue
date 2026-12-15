@@ -24,7 +24,7 @@ private struct JumpRow: View {
 struct MeetingView: View {
     @ObservedObject var desk: Desk
     @State private var configure = false
-    @State private var timing = false
+    @State private var applications = [AudioTarget]()
     @Environment(\.colorScheme) private var theme
     var accent: Color { theme == .dark ? .sea : .pine }
 
@@ -127,11 +127,11 @@ struct MeetingView: View {
             }
             VStack(alignment:.leading,spacing:10) {
                 Toggle("Everyone agreed to the selected inputs and sharing.",isOn:$desk.consent.confirmed)
-                Text("System audio can include other apps. Turns stay in memory for \(Int(desk.meeting.retention/60)) minutes. Cue saves no audio.")
+                Text("\(scopeNotice) Turns stay in memory for \(Int(desk.meeting.retention/60)) minutes. Cue saves no audio.")
                     .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
                 HStack(spacing:16) {
                     Button("Start listening") { desk.start() }.buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled((try? desk.consent.validate()) == nil || (desk.consent.engine == .apple && !desk.hasSpeech))
+                        .disabled(desk.probing || (try? desk.consent.validate()) == nil || (desk.consent.engine == .apple && !desk.hasSpeech))
                     Toggle("Suggest automatically",isOn:$desk.meeting.automatic).toggleStyle(.switch).controlSize(.small)
                     Spacer()
                     if desk.canChangeProfile && !configure && desk.identity != nil {
@@ -142,8 +142,16 @@ struct MeetingView: View {
         }
     }
 
+    private var scopeNotice: String {
+        if !desk.consent.system { return "Microphone only." }
+        if !desk.consent.restrictToApp { return "System audio can include other apps." }
+        if let app = desk.consent.application { return "System audio is filtered to \(app.name). All tabs and calls in that app may be heard." }
+        return "Choose a call app in Audio & timing."
+    }
+
     private var inputSummary: String {
-        let labels = [desk.consent.mic ? "Mic" : nil,desk.consent.system ? "System" : nil].compactMap { $0 }
+        let scope = desk.consent.restrictToApp ? (desk.consent.application?.name ?? "Choose an app") : "System"
+        let labels = [desk.consent.mic ? "Mic" : nil,desk.consent.system ? scope : nil].compactMap { $0 }
         return (labels.isEmpty ? "No inputs" : labels.joined(separator:" + ")) + " · " + desk.consent.engine.rawValue + " · \(desk.consent.limitMinutes) min"
     }
 
@@ -157,6 +165,19 @@ struct MeetingView: View {
                     ForEach(Transcription.allCases,id:\.self) { item in Text(item.rawValue).tag(item) }
                 }.fixedSize()
             }
+            if desk.consent.system {
+                Toggle("Limit system audio to one app",isOn:$desk.consent.restrictToApp)
+                if desk.consent.restrictToApp {
+                    HStack {
+                        Picker("Call app",selection:$desk.consent.application) {
+                            Text("Choose an app…").tag(AudioTarget?.none)
+                            ForEach(applications) { app in Text(app.name).tag(Optional(app)) }
+                        }
+                        Button("Refresh",action:loadApplications)
+                    }.onAppear(perform:loadApplications)
+                    Text("A browser can play audio from several tabs. Check the transcript before continuing.").font(.callout).foregroundStyle(.secondary)
+                }
+            }
             HStack {
                 Picker("Pause after",selection:$desk.consent.limitMinutes) {
                     ForEach([15,30,60,90,120,180],id:\.self) { n in Text("\(n) min").tag(n) }
@@ -165,10 +186,20 @@ struct MeetingView: View {
                     ForEach([5,15,30,60,120],id:\.self) { n in Text("\(n) min").tag(Double(n*60)) }
                 }
             }
+            HStack {
+                Picker("Hold each answer",selection:$desk.meeting.readingTime) {
+                    ForEach([4,8,12],id:\.self) { n in Text("\(n) sec").tag(Double(n)) }
+                }.fixedSize()
+                Text("Corrections appear immediately.").font(.callout).foregroundStyle(.secondary)
+            }
             Text("Use headphones to keep your microphone separate from the call.").font(.callout).foregroundStyle(.secondary)
         }.padding(16).background(Color.primary.opacity(0.04),in:RoundedRectangle(cornerRadius:12))
-            .onChange(of:inputSummary) { _,_ in desk.consent.sendAudio = false; desk.consent.confirmed = false }
             .onChange(of:desk.meeting.retention) { _,_ in desk.consent.confirmed = false }
+    }
+
+    private func loadApplications() {
+        applications = AudioTarget.choices()
+        if let old = desk.consent.application, !applications.contains(old) { desk.consent.application = nil }
     }
 
     private var listening: some View {

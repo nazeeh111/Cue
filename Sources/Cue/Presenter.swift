@@ -140,7 +140,7 @@ extension Desk {
         updateWindows()
     }
     func beginFeed(_ id: CGDirectDisplayID) {
-        guard shareApproved, !presenting, !preparingFeed, !locked, !meeting.hidden, !isDemo else { return }
+        guard shareApproved, !presenting, !preparingFeed, !probing, !locked, !meeting.hidden, !isDemo else { return }
         shareApproved = false
         let ticket = UUID()
         feedIdentity = ticket
@@ -167,6 +167,7 @@ extension Desk {
         updateWindows()
     }
     func stopFeed(_ reason: String = "") {
+        stopProbe()
         feedIdentity = UUID()
         feedWork?.cancel()
         presenter.stop()
@@ -193,6 +194,19 @@ struct SharingView: View {
                 }
                 Text("When sharing ends, unlock from the Cue menu bar. A new question cannot unlock it.").foregroundStyle(.secondary)
             }
+            ToneSection(title:"Check single-window capture",explanation:"Open a synthetic slide under a sample answer. Cue checks an image and a short silent recording of its own test windows, then deletes the files.") {
+                HStack {
+                    Button(desk.probing ? "Cancel check" : "Run local check") {
+                        if desk.probing { desk.stopProbe() } else { desk.checkSharing() }
+                    }.disabled(!desk.probing && (!desk.stopped || desk.meeting.visible != nil || desk.presenting || desk.preparingFeed))
+                    if desk.probing { ProgressView().controlSize(.small) }
+                    else if !desk.stopped || desk.meeting.visible != nil {
+                        Text("Pause and dismiss the answer first.").foregroundStyle(.secondary)
+                    }
+                }
+                if !desk.probeResult.isEmpty { Text(desk.probeResult).font(.callout).fixedSize(horizontal:false,vertical:true) }
+                Text("This checks ScreenCaptureKit window capture here. Verify Zoom or another call app on a second device before sharing.").font(.callout).foregroundStyle(.secondary)
+            }
             ToneSection(title:"Keep answers on your screen",explanation:"Share just your slides or another single app window. For a multi-app demo, Cue can create a separate Presentation window using ScreenCaptureKit.") {
                 if !desk.presenting && !desk.preparingFeed {
                     Picker("Display to present",selection:$display) {
@@ -203,7 +217,7 @@ struct SharingView: View {
                         }
                     }
                     Toggle("I have permission to show this display. Other apps, notifications and private content outside Cue may appear.",isOn:$desk.shareApproved)
-                    Button("Create presentation window") { desk.beginFeed(display) }.disabled(!desk.shareApproved || desk.isDemo)
+                    Button("Create presentation window") { desk.beginFeed(display) }.disabled(!desk.shareApproved || desk.isDemo || desk.probing)
                 } else {
                     Button(desk.presenting ? "Stop presentation" : "Cancel") { desk.stopFeed() }
                 }

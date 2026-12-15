@@ -9,8 +9,11 @@ final class AudioTests: XCTestCase {
         c.confirmed = true
         XCTAssertNoThrow(try c.validate())
         c.engine = .deepgram
+        XCTAssertFalse(c.confirmed)
         XCTAssertThrowsError(try c.validate())
         c.sendAudio = true
+        XCTAssertThrowsError(try c.validate())
+        c.confirmed = true
         XCTAssertNoThrow(try c.validate())
         c.limitMinutes = 0
         XCTAssertThrowsError(try c.validate())
@@ -18,6 +21,25 @@ final class AudioTests: XCTestCase {
         c.mic = false
         c.system = false
         XCTAssertThrowsError(try c.validate())
+    }
+    func testSingleAppNeedsConsentAndCannotWidenToAllApps() {
+        var c = Consent()
+        c.confirmed = true
+        c.restrictToApp = true
+        XCTAssertFalse(c.confirmed)
+        c.confirmed = true
+        XCTAssertThrowsError(try c.validate()) { XCTAssertEqual($0 as? CueError,.application) }
+        c.application = AudioTarget(id:1234567,bundleID:"example.synthetic",name:"Synthetic",launched:Date())
+        XCTAssertFalse(c.confirmed)
+        c.confirmed = true
+        XCTAssertNoThrow(try c.validate())
+        c.sendAudio = true
+        c.confirmed = true
+        c.restrictToApp = false
+        XCTAssertFalse(c.confirmed || c.sendAudio)
+        c.confirmed = true
+        c.system = false
+        XCTAssertFalse(c.confirmed)
     }
     func testSpeakerChangesAndOverlap() throws {
         let data = Data(#"""

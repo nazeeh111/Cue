@@ -66,6 +66,9 @@ enum SourceChoice: Equatable {
     @Published var sharingMessage = ""
     @Published var shareApproved = false
     let presenter = Presenter()
+    let windowCheck = ShareProbe()
+    @Published var probing = false
+    @Published var probeResult = ""
     var feedWork: Task<Void,Never>?
     var feedIdentity = UUID()
     @Published var running = false
@@ -81,7 +84,7 @@ enum SourceChoice: Equatable {
     @Published var draft = Profile()
     @Published var library = ProfileBook()
     @Published var profileMessage = ""
-    func snapshotCancelled() { snapshot.cancel(); allowSnapshot = false }
+    func snapshotCancelled() { snapshot.cancel(); allowSnapshot = false; speech.stopSpeaking(at:.immediate) }
     @Published var entries = [SourceChoice]()
     @Published var sourceState = [String:String]()
     @Published var sync = true
@@ -91,7 +94,10 @@ enum SourceChoice: Equatable {
         didSet { if provider != oldValue { invalidateProvider() } }
     }
     @Published var shareText = false {
-        didSet { if !shareText { cancelRank() } }
+        didSet {
+            if !shareText { cancelRank() }
+            else if !oldValue { consent.confirmed = false; modelRequests = 0 }
+        }
     }
     @Published var verified = false
     @Published var checking = false
@@ -109,6 +115,7 @@ enum SourceChoice: Equatable {
     private var verifyTicket: UUID?
     private var rankTicket: UUID?
     private var modelRequests = 0
+    private var lastRanking: String?
     private var begin: Date?
     private var syncTick = 0
     private let capture = Capture()
@@ -143,7 +150,7 @@ enum SourceChoice: Equatable {
     }
 
     func start() {
-        guard stopped else { return }
+        guard stopped, !probing else { return }
         do { try consent.validate() } catch { message = CueError.message(error); return }
         if consent.engine == .apple && !hasSpeech { message = CueError.speech.rawValue; return }
         message = ""
@@ -170,7 +177,7 @@ enum SourceChoice: Equatable {
                 running = true
                 starting = false
                 begin = Date()
-                modelRequests = 0
+                if !provider.advisor.external { modelRequests = 0 }
                 updateWindows()
             } catch is CancellationError {} catch {
                 guard !Task.isCancelled else { return }
@@ -223,12 +230,14 @@ enum SourceChoice: Equatable {
         consent.sendAudio = false
         shareText = false
         allowSnapshot = false
+        stopProbe()
         if isDemo {
             let old = meeting
             meeting = Meeting(name:name)
             meeting.apply(identity)
             meeting.automatic = old.automatic
             meeting.retention = old.retention
+            meeting.readingTime = old.readingTime
             meeting.hide(old.hidden)
             demoStep = nil
         }
@@ -240,7 +249,9 @@ enum SourceChoice: Equatable {
     func erase() {
         stop(with:"Session cleared. Saved keys are managed in Connections.")
         meeting.erase()
-        identity = library.profiles.first(where:{ $0.id == library.selected })
+        consent = Consent()
+        let active = identity?.id
+        identity = library.profiles.first(where:{ $0.id == active })
         draft = identity ?? Profile()
         name = identity?.name ?? "Nazeeh"
         meeting.apply(identity)
@@ -250,6 +261,7 @@ enum SourceChoice: Equatable {
         sourceState.removeAll()
         elapsed = 0
         modelRequests = 0
+        lastRanking = nil
         page = .meeting
         updateWindows()
     }
@@ -260,7 +272,7 @@ enum SourceChoice: Equatable {
     }
 
     func rehearse() {
-        guard stopped, !presenting, !preparingFeed, entries.isEmpty, meeting.turns.isEmpty, meeting.documents.isEmpty else { return }
+        guard stopped, !presenting, !preparingFeed, !probing, entries.isEmpty, meeting.turns.isEmpty, meeting.documents.isEmpty else { return }
         snapshot.cancel()
         allowSnapshot = false
         stopRefresh()
@@ -270,9 +282,11 @@ enum SourceChoice: Equatable {
         checking = false
         let auto = meeting.automatic
         let retain = meeting.retention
+        let reading = meeting.readingTime
         meeting = Meeting(name:name)
         meeting.automatic = auto
         meeting.retention = retain
+        meeting.readingTime = reading
         demoStep = 0
         consent.confirmed = false
         consent.sendAudio = false
@@ -302,6 +316,17 @@ enum SourceChoice: Equatable {
             speech.speak(utterance)
         }
         updateWindows()
+    }
+    func correct(_ original: Turn, words: String,channel: Origin, speaker: String) throws {
+        guard !isDemo else { return }
+        let old = meeting.generation
+        try meeting.edit(original.id,text:words,channel:channel,speaker:speaker)
+        changed(from:old)
+    }
+    func forgetTurn(_ id: String) {
+        let old = meeting.generation
+        meeting.forgetTurn(id)
+        changed(from:old)
     }
     func dismiss() {
         cancelRank()
@@ -415,6 +440,7 @@ enum SourceChoice: Equatable {
     func invalidateProvider() {
         verifyTicket = nil
         verification?.cancel()
+        lastRanking = nil
         verified = false
         checking = false
         providerState = ""
@@ -446,11 +472,14 @@ enum SourceChoice: Equatable {
               let reply = meeting.reply, reply.kind == .answer, !meeting.holding,
               !reply.evidence.contains(where: { $0.origin == .profile || $0.origin == .screen }),
               modelRequests < 25 else { return }
+        let fingerprint = Safety.digest(Data((reply.question + reply.evidence.map(\.id).joined(separator:"|")).utf8))
+        guard lastRanking != fingerprint else { return }
         let citations = meeting.claims.filter { claim in
             claim.citation.origin != .screen && claim.citation.origin != .profile && reply.evidence.contains { $0.origin == claim.citation.origin } &&
                 Date().timeIntervalSince(claim.citation.date) <= 30*86400
         }.map(\.citation)
         guard citations.count > 1, let input = try? Selection(question:reply.question,evidence:citations) else { return }
+        lastRanking = fingerprint
         modelRequests += 1
         let ticket = UUID(), generation = meeting.generation
         let config = provider

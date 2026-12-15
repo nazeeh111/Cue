@@ -13,7 +13,7 @@ import CueCore
     }
 }
 
-private final class FloatingCard: NSPanel {
+final class FloatingCard: NSPanel {
     override var canBecomeMain: Bool { false }
     override var canBecomeKey: Bool { false }
 
@@ -72,6 +72,8 @@ private final class FloatingCard: NSPanel {
         desk.hideAll = { [weak self] in
             guard let self else { return }
             hiddenSetup = window.isVisible
+            if let picker = NSApp.modalWindow as? NSOpenPanel { picker.cancel(nil) }
+            if let sheet = window.attachedSheet { window.endSheet(sheet,returnCode:.cancel) }
             window.orderOut(nil)
         }
         desk.showProof = { [weak self] in
@@ -117,7 +119,7 @@ private final class FloatingCard: NSPanel {
         if desk.running || desk.starting { desk.stop(with:"Paused when the Mac went to sleep.") }
     }
     @objc private func displayChanged() {
-        if desk.presenting || desk.preparingFeed { desk.stopFeed("Display changed. Start a new presentation.") }
+        if desk.presenting || desk.preparingFeed || desk.probing { desk.stopFeed("Display changed. Start a new presentation.") }
         if overlay.screen == nil { placeCard() }
         refresh()
     }

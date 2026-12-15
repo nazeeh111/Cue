@@ -45,7 +45,7 @@ public struct Profile: Codable, Identifiable, Equatable, Sendable {
     public var excludedTerms: [String] {
         excluded.components(separatedBy:CharacterSet(charactersIn:",\n")).map(\.trimmed).filter { !$0.isEmpty }
     }
-    private func canonical(_ input: String) -> String {
+    func canonical(_ input: String) -> String {
         input.folding(options:[.diacriticInsensitive,.caseInsensitive],locale:Locale(identifier:"en_US_POSIX"))
             .words.joined(separator:" ")
     }
@@ -163,7 +163,7 @@ public struct Profile: Codable, Identifiable, Equatable, Sendable {
         return nil
     }
 
-    private static func releaseLanguage(_ text: String) -> Bool {
+    static func releaseLanguage(_ text: String) -> Bool {
         let status: Set<String> = ["ship","shipped","shipping","ships","release","released","launch","launched","deploy",
                                    "deployed","live","production","rollback","deadline","when","date","rollout"]
         return !Set(text.words).isDisjoint(with:status)
@@ -182,6 +182,7 @@ public enum ProfileProblem: String, LocalizedError {
     case format = "Check the name, workspace, handle and length limits."
     case point = "Give each question a response of up to 178 characters. Short replies can use up to 110."
     case alias = "Use one alias per line, such as Compass = Search."
+    case importFormat = "No new pairs found. Put Q and A on adjacent lines, omit release claims and keep answers under 179 characters."
     case locked = "Couldn’t unlock the saved profiles. Your existing file was left untouched."
     case unsupported = "These profiles need a newer version of Cue."
     public var errorDescription: String? { rawValue }

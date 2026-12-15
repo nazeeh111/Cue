@@ -16,4 +16,4 @@ run([app,"--self-check"] + (["--share-probe"] if share else []))
 for name in ("answer","setup","correction","conflict","evidence","rehearsal"):
     assert (output/(name+".png")).stat().st_size > 500
 if share:
-    run([check,"--receiver",output/"correction.png",output/"received.png",output/"received.mov"])
+    run([check,"--receiver",output/"positive.png",output/"received.png",output/"received.mov"])

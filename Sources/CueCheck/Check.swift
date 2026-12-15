@@ -2,7 +2,6 @@ import Foundation
 import CueCore
 import AVFoundation
 import Speech
-import Vision
 
 @main struct Check {
     enum Failure: String, Error { case badReplay, missingProof, mismatch, missingInput, stale, leak }
@@ -10,6 +9,12 @@ import Vision
         do {
             let args = Array(CommandLine.arguments.dropFirst())
             switch args.first {
+            case "--detect":
+                guard args.count == 2 else { throw Failure.missingInput }
+                try detection(URL(fileURLWithPath:args[1]))
+            case "--continuous":
+                guard args.count == 2 else { throw Failure.missingInput }
+                try continuous(URL(fileURLWithPath:args[1]))
             case "--turns": try turnStudy()
             case "--soak": try soak(minutes:Int(args.dropFirst().first ?? "90") ?? 90)
             case "--decoded":
@@ -115,7 +120,9 @@ import Vision
             guard d.start.isFinite,d.end.isFinite,d.start >= 0,d.end < 300,d.start < d.end else { throw Failure.badReplay }
             let time = origin.addingTimeInterval(d.end)
             let start = DispatchTime.now().uptimeNanoseconds
-            let turn = Turn(d.lane == 0 ? .microphone : .system,d.text,at:d.start,duration:d.end-d.start)
+            // The synthetic fixture has exactly one known speaker on each isolated track.
+            let turn = Turn(d.lane == 0 ? .microphone : .system,d.text,at:d.start,duration:d.end-d.start,
+                            speaker:d.lane == 0 ? "You" : "Call 1")
             meeting.tick(at:time)
             meeting.ingest(turn,at:time)
             let cost = Double(DispatchTime.now().uptimeNanoseconds-start)/1e6
@@ -136,7 +143,12 @@ import Vision
             && afterCorrection?.prior.last?.revision == first.revision
         let personal = afterCorrection?.evidence.first?.origin == .microphone && afterCorrection?.words.lowercased() == Rehearsal.expected.lowercased()
         print("Initial \(original?.kind.rawValue ?? "missing") · revised \(grounded) · personal \(personal) · dispute \(clash?.kind == .clarify) · spoken correction \(spokenFix?.kind == .correction)")
-        if !grounded || !personal { throw Failure.badReplay }
+        guard original?.words == Rehearsal.contribution + " " + Rehearsal.first, grounded, personal,
+              clash?.kind == .clarify, clash?.evidence.count == 2,
+              spokenFix?.kind == .correction, spokenFix?.words == Rehearsal.expected,
+              meeting.reply?.words == "I designed the export panel.", meeting.interruptions == 3 else {
+            throw Failure.badReplay
+        }
     }
 
     static func native(_ folder: URL) async throws {
@@ -169,23 +181,12 @@ import Vision
     }
 
     static func receive(_ files: [String]) async throws {
-        guard files.count >= 2 else { throw Failure.missingInput }
-        for (i,path) in files.enumerated() {
-            let req = VNRecognizeTextRequest()
-            req.recognitionLevel = .accurate
-            let url = URL(fileURLWithPath:path)
-            if url.pathExtension == "mov" {
-                let generator = AVAssetImageGenerator(asset:AVURLAsset(url:url))
-                let decoded = try await generator.image(at:CMTime(seconds:0.6,preferredTimescale:600))
-                try VNImageRequestHandler(cgImage:decoded.image).perform([req])
-            } else {
-                try VNImageRequestHandler(url:url).perform([req])
-            }
-            let content = (req.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator:" ").lowercased()
-            let overlay = content.contains("search index") || content.contains("monday")
-            let slide = content.contains("orchard") && content.contains("quarterly")
-            print("Frame \(i) · slide \(slide) · overlay \(overlay)")
-            guard i == 0 ? overlay : (slide && !overlay) else { throw Failure.leak }
+        guard files.count == 3 else { throw Failure.missingInput }
+        let urls = files.map { URL(fileURLWithPath:$0) }
+        let rows = try await Receiver.inspect(control:urls[0],received:Array(urls.dropFirst()))
+        for (i,frame) in rows.enumerated() {
+            print("Sample \(i) · slide \(frame.slide) · cue \(frame.cue) · dark fraction \(frame.darkFraction)")
         }
+        guard rows.count == 5, rows.allSatisfy(\.passed) else { throw Failure.leak }
     }
 }

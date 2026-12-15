@@ -15,6 +15,7 @@ public struct Turn: Sendable, Equatable {
     public var text: String
     public var final: Bool
     public var interruption = false
+    public internal(set) var edited = false
 
     public init(_ channel: Origin, _ text: String, at start: Double, duration: Double = 2,
                 speaker: String? = nil, id: String? = nil, final: Bool = true) {
@@ -38,15 +39,16 @@ public struct Citation: Identifiable, Equatable, Sendable {
     public let url: URL?
     public let time: Double?
     public let author: Ownership?
+    public let edited: Bool
     public var id: String { "\(origin.rawValue):\(label):\(revision):\(line)" }
     public var location: String {
         if author != nil { return "\(label) · \(revision.prefix(8))" }
-        if let time { return "\(label) · \(Timecode.format(time))" }
+        if let time { return "\(label) · \(Timecode.format(time))\(edited ? " · edited" : "")" }
         return "\(label) · \(revision.prefix(8)) · L\(line)"
     }
 
     public init(origin: Origin, label: String, revision: String, line: Int, quote: String,
-                date: Date = Date(), url: URL? = nil, time: Double? = nil, author: Ownership? = nil) {
+                date: Date = Date(), url: URL? = nil, time: Double? = nil, author: Ownership? = nil, edited: Bool = false) {
         self.origin = origin
         self.label = label
         self.revision = revision
@@ -56,6 +58,7 @@ public struct Citation: Identifiable, Equatable, Sendable {
         self.url = url
         self.time = time
         self.author = author
+        self.edited = edited
     }
 }
 

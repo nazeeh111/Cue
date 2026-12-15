@@ -15,6 +15,7 @@ public enum CueError: String, LocalizedError, Equatable {
     case permission = "Recording access is off. Review Privacy & Security in System Settings."
     case consent = "Confirm consent for the selected inputs first."
     case unavailable = "This option is unavailable on this Mac."
+    case application = "The selected app is unavailable. Choose the call app again in Audio & timing."
     case stopped = "Capture stopped because the input changed or disconnected. Check the input and start again."
     case budget = "The session limit was reached. Capture has paused."
     public var errorDescription: String? { rawValue }
@@ -159,10 +160,18 @@ public enum NoteReader {
               !["password","credential","secret","keychain","auth.json","restricted","private","confidential"].contains(where: { file.contains($0) }),
               !path.contains("\n") else { throw CueError.blocked }
     }
-    public static func load(_ url: URL) throws -> Document {
+    public static func validateParent(_ url: URL) throws {
         guard url.isFileURL, url.pathComponents.count > 1 else { throw CueError.invalid }
-        try validate(url.lastPathComponent)
         guard !url.pathComponents.dropFirst(2).dropLast().contains(where: { $0.hasPrefix(".") || ["secrets","credentials","restricted","private","keychains"].contains($0.lowercased()) }) else { throw CueError.blocked }
+        // Check the resolved parent as well as refusing a final symlink.
+        let parent = url.deletingLastPathComponent().resolvingSymlinksInPath()
+        guard !parent.pathComponents.dropFirst(2).contains(where:{
+            $0.hasPrefix(".") || ["secrets","credentials","restricted","private","keychains"].contains($0.lowercased())
+        }) else { throw CueError.blocked }
+    }
+    public static func load(_ url: URL) throws -> Document {
+        try validate(url.lastPathComponent)
+        try validateParent(url)
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard fd >= 0 else { throw CueError.invalid }
         let handle = FileHandle(fileDescriptor:fd,closeOnDealloc:true)

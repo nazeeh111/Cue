@@ -27,6 +27,11 @@ jobs:
           .build/debug/cue-check
           .build/debug/cue-check --soak 90
           .build/debug/cue-check --turns
+          set -o pipefail
+          for corpus in Examples/Questions.tsv Examples/Continuous.tsv; do
+            summary=$(.build/debug/cue-check --detect "$corpus" | tail -1)
+            echo "::notice::$corpus · $summary"
+          done
       - name: Build and verify distribution
         run: |
           ./scripts/package.sh

@@ -17,7 +17,7 @@ extension Check {
             func t(_ s: Double) -> Date { zero.addingTimeInterval(start+s) }
             func ingest(_ channel: Origin,_ words: String,_ offset: Double,_ length: Double = 2) {
                 m.tick(at:t(offset))
-                m.ingest(Turn(channel,words,at:start+offset,duration:length),at:t(offset))
+                m.ingest(Turn(channel,words,at:start+offset,duration:length,speaker:channel == .system ? "Call 1" : "You"),at:t(offset))
             }
             func publish(_ words: String,_ offset: Double) {
                 m.replace(Document(key:"status",origin:.github,label:"Release.md",text:words,date:t(offset)),at:t(offset))

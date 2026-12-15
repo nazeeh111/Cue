@@ -92,7 +92,10 @@ extension Grounding {
             return ask(action == .nextStep ? "Who will take the next step, and when should we check back?" :
                 "Could you recap the last decision for me?")
         }
-        if let other = fresh.first(where:{ incompatible(claim,$0) }) {
+        if claim.stage == .uncertain {
+            return ask("Can we confirm what’s live in production and what’s still planned?",[claim.citation])
+        }
+        if let other = fresh.first(where:{ claim != $0 && incompatible(claim,$0) }) {
             return ask("Which update should we use before we move on?",[claim.citation,other.citation])
         }
         return Reply(words:claim.spoken,kind:.answer,evidence:[claim.citation],question:action.rawValue)

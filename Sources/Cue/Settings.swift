@@ -9,6 +9,7 @@ struct SourcesView: View {
     @State private var sha = ""
     @State private var key = false
     @State private var history = false
+    @State private var query = ""
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
             Text("Select only what this meeting needs. Cue reads one Markdown file at a time and keeps the selection until you clear or quit.").foregroundStyle(.secondary)
@@ -56,6 +57,18 @@ struct SourcesView: View {
                     Spacer()
                     Button("Refresh") { desk.refresh(entry) }
                     Button("Forget") { desk.remove(entry.key) }
+                }
+            }
+            if !desk.meeting.documents.isEmpty {
+                DisclosureGroup("Check source text") {
+                    TextField("Find a phrase in the filtered sources",text:$query)
+                        .controlSize(.large)
+                    let matches = desk.meeting.documents.values.sorted(by:{$0.key < $1.key})
+                        .flatMap(\.citations).filter { query.isEmpty || $0.quote.localizedCaseInsensitiveContains(query) }
+                    Text("\(matches.count) matches · showing up to 20").font(.caption).foregroundStyle(.secondary)
+                    ForEach(Array(matches.prefix(20).enumerated()),id:\.offset) { _,citation in
+                        EvidenceRow(citation:citation)
+                    }
                 }
             }
             Text("One window · optional").font(.headline)
@@ -149,7 +162,10 @@ struct SettingsView: View {
                     Text(desk.providerState).font(.callout).foregroundStyle(.secondary)
                 }
                 if desk.provider.advisor.external {
-                    Toggle("Allow up to 25 questions and six filtered excerpts per question to go to \(desk.provider.advisor.rawValue). Charges or quota use may apply.",isOn:$desk.shareText).disabled(!desk.verified)
+                    Toggle("Allow up to 25 questions and six filtered excerpts per question to go to \(desk.provider.advisor.rawValue). Charges or quota use may apply.",isOn:$desk.shareText).disabled(!desk.verified || (!desk.stopped && !desk.shareText))
+                    if !desk.stopped && !desk.shareText {
+                        Text("Pause capture to allow text sharing.").font(.callout).foregroundStyle(.secondary)
+                    }
                 }
             }
             Divider()

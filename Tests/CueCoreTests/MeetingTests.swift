@@ -70,8 +70,8 @@ final class MeetingTests: XCTestCase {
 
     func testDelayedSpeechCannotReverseCorrection() {
         var m = Meeting()
-        m.ingest(Turn(.system,"Correction, the team plans to ship search on Monday.",at:4))
-        m.ingest(Turn(.system,"The team shipped search on Friday.",at:1))
+        m.ingest(Turn(.system,"Correction, the team plans to ship search on Monday.",at:4,speaker:"Call 1"))
+        m.ingest(Turn(.system,"The team shipped search on Friday.",at:1,speaker:"Call 1"))
         m.ask("When will the team ship search?")
         XCTAssertEqual(m.reply?.words,Rehearsal.revision)
     }
