@@ -1,0 +1,48 @@
+Q	What did you build for search, and what did the team ship?
+Q	Who designed the export panel?
+Q	What did you build for search and what did the team ship
+Q	Who designed the export panel
+Q	What did your team actually deliver
+Q	Can you separate your part from the team’s work
+Q	Is the change live in production
+Q	When can customers use it
+Q	Walk us through the decision
+Q	Do we still have an owner
+Q	Tell me about yourself
+Q	Give me the latest on Atlas
+Q	Who is responsible for the handoff
+Q	And when is the next review
+Q	So, who approved the change
+Q	How did you measure that?
+Q	What’s the ETA for the pilot?
+Q	Which date should I put in the note
+Q	Could you repeat the figure
+Q	Did I hear that correctly?
+Q	Why?
+Q	Has the team deployed the search index
+Q	Please explain why you chose that approach
+Q	Would you describe how you handled that disagreement
+N	I built the search index.
+N	Let me check the release note.
+N	The team shipped search yesterday.
+N	The team ships search yesterday.
+N	Correction, the team plans to ship search on Monday.
+N	I designed the export panel.
+N	We did not ship Atlas.
+N	Actually the team did not release it.
+N	I asked whether the change was live.
+N	They asked me to clarify what we shipped.
+N	What we shipped was an internal preview.
+N	How we measured that is in the note.
+N	Will do.
+N	Could be tomorrow.
+N	Can confirm that Atlas is running.
+N	Do not call this shipped.
+N	Did not get the update.
+N	Here's the latest.
+N	I can walk through that next week.
+N	The next decision belongs to the team.
+N	Okay we have a plan.
+N	That is the question we still have to answer.
+N	The rollout is scheduled.
+N	Thanks everyone, see you next week.

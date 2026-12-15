@@ -1,0 +1,35 @@
+name: Question detection comparison
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - Examples/Questions.tsv
+      - Examples/Continuous.tsv
+      - scripts/nexq-detect.py
+      - scripts/nexq-detect.rs
+      - .github/workflows/comparison.yml
+
+permissions:
+  contents: read
+
+jobs:
+  english:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Check the pinned NexQ detector against synthetic English prompts
+        run: |
+          rustc --version
+          cargo --version
+          python3 scripts/nexq-detect.py --corpus Examples/Questions.tsv
+      - name: Compare the pinned early-turn policy
+        run: |
+          node_bin=$(find "$RUNNER_TOOL_CACHE/node" -type f -name node -path '*/24.*/x64/bin/node' | sort -V | tail -n 1)
+          if [ -n "$node_bin" ]; then export PATH="$(dirname "$node_bin"):$PATH"; fi
+          node --version
+          curl -q --fail --silent --show-error --retry 2 'https://raw.githubusercontent.com/naxhq/NexQ/c756e9f796adffd3b4f5154049877b80e618836a/src/lib/autoAnswer.ts' -o .work/autoAnswer.ts
+          node scripts/compare-turns.mjs .work/autoAnswer.ts
