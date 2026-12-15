@@ -73,6 +73,9 @@ public enum Grounding {
     public static func parse(_ citation: Citation, name: String) -> [Claim] {
         guard let raw = Safety.clean(citation.quote) else { return [] }
         let normalized = raw.replacingOccurrences(of:"’",with:"'").replacingOccurrences(of:"‘",with:"'")
+            .replacingOccurrences(of:#"(?i)^correction\.\s+"#,with:"Correction, ",options:.regularExpression)
+            .replacingOccurrences(of:#"(?i)\b(we|i|they)'ve\s+"#,with:"$1 ",options:.regularExpression)
+            .replacingOccurrences(of:#"(?i)\b(?:have|has) (?:already )?(?=released|deployed|launched|built|shipped|designed|delivered|implemented|reviewed|tested|worked|written|fixed)"#,with:"",options:.regularExpression)
         let fragments = normalized.replacingOccurrences(of: #"(?i)[,;]?\s+(?:but|and)\s+(?=(?:the team|we|i)\s)"#,
                                                 with: ". ", options: .regularExpression)
             .components(separatedBy: ". ")
@@ -81,6 +84,7 @@ public enum Grounding {
             let before = s
             s = s.replacingOccurrences(of: #"(?i)^(?:correction|actually|update|sorry|to correct that|i meant|let me correct that)[,:. -]+\s*"#, with: "", options: .regularExpression)
             let correction = s != before
+            guard !s.hasPrefix("["), !s.lowercased().hasPrefix("draft ") else { return nil }
             guard !isQuestion(s), !s.contains("?"), s.count <= 170, s.count >= 4,
                   !s.lowercased().hasPrefix("if "), !s.lowercased().hasPrefix("maybe "),
                   let match = clause.firstMatch(in: s, range: NSRange(s.startIndex..., in:s)) else { return nil }
@@ -93,7 +97,7 @@ public enum Grounding {
             let actor = subject.lowercased()
             let owner: Ownership
             let who: String
-            if actor == "i" && citation.origin == .microphone || (!name.trimmed.isEmpty && actor == name.trimmed.lowercased()) {
+            if actor == "i" && (citation.origin == .microphone || citation.origin == .profile) || (!name.trimmed.isEmpty && actor == name.trimmed.lowercased()) {
                 owner = .personal
                 who = "I"
             } else if ["we","our team","the team","team"].contains(actor) {

@@ -38,7 +38,7 @@ public enum CueError: String, LocalizedError, Equatable {
 }
 
 public enum Credential: String, CaseIterable {
-    case github, streaming, assistant
+    case github, streaming, assistant, profileKey
     private var query: [String:Any] {
         [kSecClass as String:kSecClassGenericPassword,
          kSecAttrService as String:"io.github.nazeeh111.Cue",
@@ -151,7 +151,7 @@ public enum Transport {
 }
 
 public enum NoteReader {
-    static func validate(_ path: String) throws {
+    public static func validate(_ path: String) throws {
         let parts = path.lowercased().split(separator:"/",omittingEmptySubsequences:false)
         guard let file = parts.last, file.hasSuffix(".md"), file.count > 3,
               !parts.contains(where: { $0.isEmpty || $0.hasPrefix(".") || $0.contains("\\") }),

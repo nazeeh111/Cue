@@ -189,6 +189,7 @@ struct RootView: View {
                     Shortcut(name:"Pause",keys:"⌃⌥⌘P")
                     Shortcut(name:"Hide / show",keys:"⌃⌥⌘H")
                     Shortcut(name:"Dismiss",keys:"⌃⌥⌘D")
+                    Shortcut(name:"Share lock",keys:"⌃⌥⌘L")
                     if !desk.keyWarning.isEmpty { Text(desk.keyWarning).font(.caption).foregroundStyle(.orange) }
                     Divider()
                     Button(role:.destructive) { confirmErase = true } label: {
@@ -210,6 +211,7 @@ struct RootView: View {
                     if !desk.stopped {
                         Button(desk.isDemo ? "End sample" : "Pause") { desk.stop() }
                     }
+                    Button("Share lock") { desk.lockForSharing() }.help("Hide all Cue windows and block reopening until you unlock in the menu bar.")
                     Button("Hide") { desk.toggleHidden() }.help("Hides all windows. Capture continues if active.")
                 }.padding(.bottom,16)
                 Divider()
@@ -217,9 +219,11 @@ struct RootView: View {
                     VStack(alignment:.leading,spacing:20) {
                         switch desk.page {
                         case .meeting: MeetingView(desk:desk)
+                        case .profile: EditProfile(desk:desk)
                         case .sources: SourcesView(desk:desk)
                         case .history: ConversationView(desk:desk)
                         case .settings: SettingsView(desk:desk)
+                        case .sharing: SharingView(desk:desk)
                         }
                         if !desk.message.isEmpty {
                             Text(desk.message).font(.callout).foregroundStyle(.secondary)
@@ -331,7 +335,7 @@ struct MeetingView: View {
                 Button("Ask") { desk.ask() }.disabled(desk.typedQuestion.isEmpty)
             }
         }
-        Label("Share a single other window. For display sharing or recordings, hide Cue first with ⌃⌥⌘H and check the receiver.",systemImage:"rectangle.on.rectangle")
+        Label("Share one window or lock Cue before sharing a display. Check what the receiver sees.",systemImage:"rectangle.on.rectangle")
             .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
     }
 }

@@ -6,14 +6,18 @@ import CueCore
 
 enum Page: String, CaseIterable {
     case meeting = "Meeting"
+    case profile = "My profile"
     case sources = "Sources"
     case history = "Conversation"
+    case sharing = "Sharing"
     case settings = "Connections"
     var symbol: String {
         switch self {
         case .meeting: "waveform"
+        case .profile: "person.crop.circle"
         case .sources: "book.closed"
         case .history: "text.bubble"
+        case .sharing: "rectangle.on.rectangle"
         case .settings: "slider.horizontal.3"
         }
     }
@@ -49,6 +53,14 @@ enum SourceChoice: Equatable {
     @Published var page: Page = .meeting
     @Published var meeting = Meeting()
     @Published var consent = Consent()
+    @Published var locked = false
+    @Published var presenting = false
+    @Published var preparingFeed = false
+    @Published var sharingMessage = ""
+    @Published var shareApproved = false
+    let presenter = Presenter()
+    var feedWork: Task<Void,Never>?
+    var feedIdentity = UUID()
     @Published var running = false
     @Published var starting = false
     @Published var message = ""
@@ -58,6 +70,11 @@ enum SourceChoice: Equatable {
     @Published var demoStep: Int?
     @Published var elapsed = 0
     @Published var name = "Nazeeh"
+    @Published var identity: Profile?
+    @Published var draft = Profile()
+    @Published var library = ProfileBook()
+    @Published var profileMessage = ""
+    func snapshotCancelled() { snapshot.cancel(); allowSnapshot = false }
     @Published var entries = [SourceChoice]()
     @Published var sourceState = [String:String]()
     @Published var sync = true
@@ -178,6 +195,7 @@ enum SourceChoice: Equatable {
         if !isDemo && meeting.pending == nil { rank() }
     }
     func stop(with reason: String = "Capture paused. Confirm consent to start again.") {
+        stopFeed()
         sync = false
         verifyTicket = nil
         verification?.cancel()
@@ -201,6 +219,7 @@ enum SourceChoice: Equatable {
         if isDemo {
             let old = meeting
             meeting = Meeting(name:name)
+            meeting.apply(identity)
             meeting.automatic = old.automatic
             meeting.retention = old.retention
             meeting.hide(old.hidden)
@@ -214,6 +233,11 @@ enum SourceChoice: Equatable {
     func erase() {
         stop(with:"Session cleared. Saved keys are managed in Connections.")
         meeting.erase()
+        identity = library.profiles.first(where:{ $0.id == library.selected })
+        draft = identity ?? Profile()
+        name = identity?.name ?? "Nazeeh"
+        meeting.apply(identity)
+        meeting.pause()
         typedQuestion = ""
         entries.removeAll()
         sourceState.removeAll()
@@ -229,7 +253,7 @@ enum SourceChoice: Equatable {
     }
 
     func rehearse() {
-        guard stopped, entries.isEmpty, meeting.turns.isEmpty, meeting.documents.isEmpty else { return }
+        guard stopped, !presenting, !preparingFeed, entries.isEmpty, meeting.turns.isEmpty, meeting.documents.isEmpty else { return }
         snapshot.cancel()
         allowSnapshot = false
         stopRefresh()
@@ -279,11 +303,12 @@ enum SourceChoice: Equatable {
         updateWindows()
     }
     func toggleHidden() {
+        guard !locked else { return }
         let hide = !meeting.hidden
         meeting.hide(hide)
         proof = false
         cancelRank()
-        if hide { snapshot.cancel(); speech.stopSpeaking(at:.immediate); stopRefresh(); hideAll() }
+        if hide { stopFeed(); snapshot.cancel(); speech.stopSpeaking(at:.immediate); stopRefresh(); hideAll() }
         updateWindows()
     }
     func request() {
@@ -412,9 +437,10 @@ enum SourceChoice: Equatable {
     private func rank() {
         guard advisorReady, provider.advisor != .local, !meeting.hidden, !meeting.paused,
               let reply = meeting.reply, reply.kind == .answer, !meeting.holding,
+              !reply.evidence.contains(where: { $0.origin == .profile || $0.origin == .screen }),
               modelRequests < 25 else { return }
         let citations = meeting.claims.filter { claim in
-            claim.citation.origin != .screen && reply.evidence.contains { $0.origin == claim.citation.origin } &&
+            claim.citation.origin != .screen && claim.citation.origin != .profile && reply.evidence.contains { $0.origin == claim.citation.origin } &&
                 Date().timeIntervalSince(claim.citation.date) <= 30*86400
         }.map(\.citation)
         guard citations.count > 1, let input = try? Selection(question:reply.question,evidence:citations) else { return }

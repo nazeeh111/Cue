@@ -97,13 +97,15 @@ private final class FloatingCard: NSPanel {
         }
         timer = pulse
         RunLoop.main.add(pulse,forMode:.common)
+        desk.restoreProfiles()
+        desk.draft = desk.identity ?? Profile()
         desk.checkSpeech()
         openDesk()
         refresh()
     }
     func applicationShouldHandleReopen(_ sender: NSApplication,hasVisibleWindows flag: Bool) -> Bool {
-        if !desk.meeting.hidden { openDesk() }
-        return true
+        if !desk.meeting.hidden && !desk.locked { openDesk() }
+        return !desk.locked
     }
     func applicationWillTerminate(_ notification: Notification) {
         timer?.invalidate()
@@ -111,9 +113,11 @@ private final class FloatingCard: NSPanel {
         shortcuts = nil
     }
     @objc private func sleeping() {
+        desk.stopFeed()
         if desk.running || desk.starting { desk.stop(with:"Paused when the Mac went to sleep.") }
     }
     @objc private func displayChanged() {
+        if desk.presenting || desk.preparingFeed { desk.stopFeed("Display changed. Start a new presentation.") }
         if overlay.screen == nil { placeCard() }
         refresh()
     }
@@ -123,8 +127,9 @@ private final class FloatingCard: NSPanel {
     }
     func refresh() {
         item?.button?.title = desk.running ? (desk.consent.engine == .deepgram ? " Cue • Streaming" : " Cue • Listening") : (desk.meeting.hidden ? " Cue –" : " Cue")
+        if desk.locked { item?.button?.title = desk.running ? (desk.consent.engine == .deepgram ? " Locked • Streaming" : " Locked • Listening") : " Cue locked" }
         item?.button?.toolTip = desk.status
-        guard desk.meeting.visible != nil else {
+        guard !desk.locked, desk.meeting.visible != nil else {
             overlay.orderOut(nil)
             evidence.orderOut(nil)
             return
@@ -142,6 +147,7 @@ private final class FloatingCard: NSPanel {
         } else { evidence.orderOut(nil) }
     }
     @objc func openDesk() {
+        guard !desk.locked else { return }
         if desk.meeting.hidden { desk.toggleHidden() }
         window.makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -173,8 +179,17 @@ private final class FloatingCard: NSPanel {
         menu.removeAllItems()
         menu.addItem(withTitle:desk.status,action:nil,keyEquivalent:"")
         menu.addItem(.separator())
+        let lockItem = menu.addItem(withTitle:desk.locked ? "Unlock after sharing" : "Lock for sharing    ⌃⌥⌘L",action:#selector(menuAction(_:)),keyEquivalent:"")
+        lockItem.tag = 6
+        lockItem.target = self
+        if desk.presenting || desk.preparingFeed {
+            let close = menu.addItem(withTitle:"Stop presentation",action:#selector(menuAction(_:)),keyEquivalent:"")
+            close.target = self
+            close.tag = 7
+        }
         let titles = ["Open Cue","Suggest    ⌃⌥⌘↩","Pause    ⌃⌥⌘P",desk.meeting.hidden ? "Show    ⌃⌥⌘H" : "Hide    ⌃⌥⌘H","Dismiss    ⌃⌥⌘D","Check evidence"]
         for (index,title) in titles.enumerated() {
+            if desk.locked && index != 2 && index != 4 { continue }
             let option = menu.addItem(withTitle:title,action:#selector(menuAction(_:)),keyEquivalent:"")
             option.target = self
             option.tag = index
@@ -193,6 +208,11 @@ private final class FloatingCard: NSPanel {
             if !desk.meeting.hidden && hiddenSetup { window.orderFrontRegardless() }
         case 4: desk.dismiss()
         case 5: desk.showProof()
+        case 6:
+            if desk.locked { desk.endLock(); openDesk() }
+            else { desk.lockForSharing() }
+        case 7: desk.stopFeed()
+        case 8: desk.lockForSharing()
         default: break
         }
     }
@@ -239,6 +259,13 @@ private final class FloatingCard: NSPanel {
             guard desk.meeting.visible?.kind == .clarify, overlay.isVisible else { throw CueError.invalidResponse }
             try await Task.sleep(for:.milliseconds(120))
             try snapshot(overlay,"conflict")
+            action(8)
+            guard !window.isVisible, !overlay.isVisible, desk.locked else { throw CueError.blocked }
+            action(3)
+            action(1)
+            openDesk()
+            guard !window.isVisible, !overlay.isVisible, desk.locked else { throw CueError.blocked }
+            desk.endLock()
             action(4)
             guard !overlay.isVisible else { throw CueError.invalid }
             action(2)
@@ -273,12 +300,12 @@ private final class Hotkeys {
             return noErr
         },1,&eventType,Unmanaged.passUnretained(self).toOpaque(),&handler)
         guard status == noErr else { unavailable = ["all"]; return }
-        for (i,code) in [kVK_Return,kVK_ANSI_P,kVK_ANSI_H,kVK_ANSI_D].enumerated() {
+        for (i,code) in [kVK_Return,kVK_ANSI_P,kVK_ANSI_H,kVK_ANSI_D,kVK_ANSI_L].enumerated() {
             var ref: EventHotKeyRef?
-            let key = EventHotKeyID(signature:0x43756531,id:UInt32(i+1))
+            let key = EventHotKeyID(signature:0x43756531,id:UInt32(i == 4 ? 8 : i+1))
             if RegisterEventHotKey(UInt32(code),UInt32(controlKey | optionKey | cmdKey),key,GetApplicationEventTarget(),0,&ref) == noErr, let ref {
                 refs.append(ref)
-            } else { unavailable.append(["Return","P","H","D"][i]) }
+            } else { unavailable.append(["Return","P","H","D","L"][i]) }
         }
     }
     deinit {

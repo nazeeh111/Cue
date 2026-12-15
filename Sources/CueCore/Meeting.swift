@@ -26,15 +26,47 @@ public struct Meeting {
     private var partialDates = [Origin:Date]()
     private var removedAt = Set<String>()
     private var turnDates = [String:Date]()
+    public private(set) var profile: Profile?
+    private var personal = [Claim]()
     private var spoken = [Claim]()
     private var written = [String:[Claim]]()
     private var dismissed = ""
     private var dismissedAt = Date.distantPast
     public var visible: Reply? { paused || hidden ? nil : reply }
-    public var claims: [Claim] { spoken + written.keys.sorted().flatMap { written[$0] ?? [] } }
+    public var claims: [Claim] { spoken + personal + written.keys.sorted().flatMap { written[$0] ?? [] } }
 
     public init(name: String = "Nazeeh") { self.name = name }
 
+    public mutating func apply(_ identity: Profile?) {
+        // Crossing workspaces always drops previous working state.
+        let prior = generation
+        let options = (hidden,automatic,retention)
+        self = Meeting(name:identity?.name ?? "Nazeeh")
+        (hidden,automatic,retention) = options
+        generation = prior &+ 1
+        profile = identity
+        personal = identity?.statements.flatMap { Grounding.parse($0,name:name) } ?? []
+    }
+    private func resolve(_ question: String,at date: Date,preferred: String? = nil) -> Reply {
+        let prompt = profile?.expand(question) ?? question
+        let local = Grounding.resolve(question:prompt,claims:claims,name:name,now:date,preferred:preferred)
+        if let approved = profile?.personalReply(to:question) {
+            let conflict = local.kind == .clarify && local.evidence.count >= 2
+            if !conflict { return approved }
+        }
+        guard let profile, local.kind == .answer else { return local }
+        let reversed = profile.order == .team && local.evidence.count == 2
+        var words = local.words
+        var proof = local.evidence
+        if reversed {
+            let pair = local.words.components(separatedBy:". ")
+            if pair.count == 2 {
+                words = pair.reversed().map(\.sentence).joined(separator:" ")
+                proof.reverse()
+            }
+        }
+        return Reply(words:words,kind:local.kind,evidence:proof,question:question)
+    }
     public mutating func hide(_ value: Bool) { hidden = value; holding = false; generation &+= 1 }
     public mutating func hold(_ value: Bool) { holding = value }
     public mutating func pause() {
@@ -96,8 +128,9 @@ public struct Meeting {
         if let prior = documents[source.key] {
             guard source.date >= prior.date, source.revision != prior.revision || source.date != prior.date else { return false }
         }
-        documents[source.key] = source
-        written[source.key] = source.citations.flatMap { Grounding.parse($0,name:name) }
+        let clean = profile.map { source.excluding($0) } ?? source
+        documents[source.key] = clean
+        written[source.key] = clean.citations.flatMap { Grounding.parse($0,name:name) }
         reconcile(at:date)
         return true
     }
@@ -115,7 +148,7 @@ public struct Meeting {
     public mutating func ingest(_ incoming: Turn, at date: Date = Date()) {
         guard !paused, incoming.channel.isSpeech else { return }
         partials[incoming.channel] = nil
-        guard let clean = Safety.clean(incoming.text) else { filtered += 1; return }
+        guard profile?.blocks(incoming.text) != true, let clean = Safety.clean(incoming.text) else { filtered += 1; return }
         guard incoming.final else {
             partials[incoming.channel] = clean
             partialDates[incoming.channel] = date
@@ -190,6 +223,14 @@ public struct Meeting {
 
     public mutating func ask(_ input: String, at date: Date = Date(), force: Bool = false) {
         guard !paused, let safe = Safety.clean(input) else { return }
+        if profile?.blocks(safe) == true {
+            dismiss(at:date)
+            filtered += 1
+            askedAt = date
+            question = "Private topic"
+            reply = Reply(words:"Could we take that separately?",kind:.clarify,evidence:[],question:"Private topic")
+            return
+        }
         if !force {
             if safe.words == question?.words && date.timeIntervalSince(askedAt) < 20 ||
                 safe.words.joined(separator:" ") == dismissed && date.timeIntervalSince(dismissedAt) < 15 {
@@ -204,7 +245,7 @@ public struct Meeting {
         generation &+= 1
         askedAt = date
         question = safe
-        let result = Grounding.resolve(question:safe,claims:claims,name:name,now:date)
+        let result = resolve(safe,at:date)
         if reply?.signature != result.signature {
             changes += 1
             nextUpdate = date.addingTimeInterval(4)
@@ -215,7 +256,8 @@ public struct Meeting {
     private mutating func reconcile(at date: Date) {
         generation &+= 1
         guard let q = question, let old = reply, !paused else { return }
-        let revised = Grounding.resolve(question:q, claims:claims, name:name, now:date)
+        guard q != "Private topic" else { return }
+        let revised = resolve(q,at:date)
         if revised.signature == old.signature && revised.evidence == old.evidence { return }
         if revised.signature == old.signature {
             reply = revised
@@ -232,7 +274,7 @@ public struct Meeting {
     public mutating func select(_ citationID: String, for version: UInt64, at date: Date = Date()) {
         guard !paused, !hidden, !holding, generation == version, let q = question,
               let old = reply, old.kind == .answer, claims.contains(where: { $0.citation.id == citationID }) else { return }
-        let candidate = Grounding.resolve(question:q, claims:claims, name:name, now:date,preferred:citationID)
+        let candidate = resolve(q,at:date,preferred:citationID)
         guard candidate.kind == .answer, candidate.signature != old.signature, date.timeIntervalSince(askedAt) < 1 else { return }
         changes += 1
         reply = candidate

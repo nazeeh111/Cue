@@ -2,7 +2,7 @@ import Foundation
 import CryptoKit
 
 public enum Origin: String, Sendable, Codable {
-    case microphone, system, github, obsidian, screen
+    case microphone, system, github, obsidian, screen, profile, document
     public var isSpeech: Bool { self == .microphone || self == .system }
 }
 
@@ -85,7 +85,13 @@ public struct Document: Sendable, Equatable {
     public let origin: Origin
     public let revision: String
     public let date: Date
-    public let citations: [Citation]
+    public private(set) var citations: [Citation]
+
+    public func excluding(_ profile: Profile) -> Document {
+        var copy = self
+        copy.citations.removeAll { profile.blocks($0.quote) || profile.blocks($0.label) }
+        return copy
+    }
 
     public func withIdentity(_ value: String) -> Document { var copy = self; copy.key = value; return copy }
 

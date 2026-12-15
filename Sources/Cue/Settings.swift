@@ -98,13 +98,7 @@ struct SettingsView: View {
     @ObservedObject var desk: Desk
     var body: some View {
         VStack(alignment:.leading,spacing:16) {
-            HStack {
-                Text("Your name").frame(width:100,alignment:.leading)
-                TextField("Name used in sources",text:Binding(get:{ desk.name },set:desk.changeName))
-                    .disabled(!desk.stopped || !desk.entries.isEmpty || !desk.meeting.turns.isEmpty)
-            }
-            Text("Set before adding sources. Only your mic’s “I” or an explicit name can establish personal work.").font(.callout).foregroundStyle(.secondary)
-            Divider()
+
             Picker("Evidence ranking",selection:$desk.provider.advisor) {
                 ForEach(Advisor.allCases,id:\.self) { advisor in Text(advisor.rawValue).tag(advisor) }
             }.onChange(of:desk.provider.advisor) { _,_ in desk.provider.model = "" }
