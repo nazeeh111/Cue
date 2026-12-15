@@ -16,7 +16,9 @@ public struct Selection: Sendable {
     public let prompt: String
     public init(question: String, evidence: [Citation]) throws {
         guard let q = Safety.clean(question) else { throw CueError.blocked }
-        let safe = Array(evidence.filter { Safety.clean($0.quote) != nil }.prefix(6))
+        let safe = Array(evidence.filter {
+            $0.origin != .profile && $0.origin != .screen && Safety.clean($0.quote) != nil
+        }.prefix(6))
         guard !safe.isEmpty else { throw CueError.invalid }
         self.question = q
         self.evidence = safe

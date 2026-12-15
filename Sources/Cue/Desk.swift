@@ -212,7 +212,7 @@ enum SourceChoice: Equatable {
     }
     func changed(from old: UInt64) {
         guard old != meeting.generation else { return }
-        if meeting.reply == nil { clearHold() }
+        if meeting.reply == nil && (proof || pin || meeting.holding) { clearHold() }
         cancelRank()
         updateWindows()
         if !isDemo && meeting.pending == nil { rank() }
@@ -266,6 +266,7 @@ enum SourceChoice: Equatable {
         identity = library.profiles.first(where:{ $0.id == active })
         draft = identity ?? Profile()
         draftChanged = false
+        profileMessage = ""
         name = identity?.name ?? "Nazeeh"
         meeting.apply(identity)
         meeting.pause()
@@ -427,9 +428,8 @@ enum SourceChoice: Equatable {
                 let before = meeting.generation
                 let applied = meeting.replace(doc)
                 if !applied && meeting.documents[key]?.revision != doc.revision {
-                    meeting.forget(key)
-                    meeting.reselect(key)
-                    sourceState[key] = "Revision moved backwards. Check before reloading."
+                    meeting.unavailable(key)
+                    sourceState[key] = "Older than the last verified revision. Check the source before reselecting."
                 } else {
                     let stale = Date().timeIntervalSince(doc.date) > 30*86400
                     sourceState[key] = "\(stale ? "Older than 30 days" : "Checked") · \(doc.revision.prefix(8)) · \(doc.citations.count) lines"
@@ -437,7 +437,11 @@ enum SourceChoice: Equatable {
                 changed(from:before)
             } catch {
                 guard !Task.isCancelled, tickets[key] == id else { return }
-                if meeting.documents[key] != nil { meeting.forget(key); meeting.reselect(key); cancelRank() }
+                if meeting.documents[key] != nil {
+                    meeting.unavailable(key)
+                    clearHold()
+                    cancelRank()
+                }
                 sourceState[key] = "Excluded · " + CueError.message(error)
                 updateWindows()
             }
@@ -512,17 +516,10 @@ enum SourceChoice: Equatable {
         }
     }
     private func rank() {
-        guard advisorReady, provider.advisor != .local, !meeting.hidden, !meeting.paused,
-              let reply = meeting.reply, reply.kind == .answer, !meeting.holding,
-              !reply.evidence.contains(where: { $0.origin == .profile || $0.origin == .screen }),
-              modelRequests < 25 else { return }
-        let fingerprint = Safety.digest(Data((reply.question + reply.evidence.map(\.id).joined(separator:"|")).utf8))
+        guard advisorReady, provider.advisor != .local, modelRequests < 25,
+              let input = meeting.rankingSelection() else { return }
+        let fingerprint = Safety.digest(Data(input.prompt.utf8))
         guard lastRanking != fingerprint else { return }
-        let citations = meeting.claims.filter { claim in
-            claim.citation.origin != .screen && claim.citation.origin != .profile && reply.evidence.contains { $0.origin == claim.citation.origin } &&
-                Date().timeIntervalSince(claim.citation.date) <= 30*86400
-        }.map(\.citation)
-        guard citations.count > 1, let input = try? Selection(question:reply.question,evidence:citations) else { return }
         lastRanking = fingerprint
         modelRequests += 1
         let ticket = UUID(), generation = meeting.generation

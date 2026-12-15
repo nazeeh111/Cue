@@ -31,6 +31,9 @@ public struct Meeting {
     private var pendingRemote = false
     private var partialDates = [Origin:Date]()
     private var removedAt = Set<String>()
+    // Keep the last verified timestamp through a read failure. Content,
+    // including superseded proof, is invalidated immediately.
+    private var verifiedAt = [String:Date]()
     private var turnDates = [String:Date]()
     // Keep only hashes of manually discarded IDs, never their text.
     private var discarded = Set<String>()
@@ -139,25 +142,31 @@ public struct Meeting {
 
     /// Replacing a document removes all superseded claims, including deleted lines.
     @discardableResult public mutating func replace(_ source: Document, at date: Date = Date()) -> Bool {
-        if removedAt.contains(source.key) { return false }
+        if !removedAt.isEmpty && removedAt.contains(Safety.digest(Data(source.key.utf8))) { return false }
+        if let latest = verifiedAt[source.key], source.date < latest { return false }
         if let prior = documents[source.key] {
             guard source.date >= prior.date, source.revision != prior.revision || source.date != prior.date else { return false }
         }
         let clean = profile.map { source.excluding($0) } ?? source
+        verifiedAt[source.key] = source.date
         documents[source.key] = clean
         written[source.key] = clean.citations.flatMap { Grounding.parse($0,name:name) }
         reconcile(at:date)
         return true
     }
 
-    public mutating func reselect(_ key: String) { removedAt.remove(key) }
+    public mutating func reselect(_ key: String) { removedAt.remove(Safety.digest(Data(key.utf8))) }
+
+    public mutating func unavailable(_ key: String, at date: Date = Date()) {
+        guard documents.removeValue(forKey:key) != nil else { return }
+        written[key] = nil
+        dismiss(at:date)
+    }
 
     public mutating func forget(_ key: String, at date: Date = Date()) {
-        documents[key] = nil
-        written[key] = nil
-        removedAt.insert(key)
-        // Clear the card, including prior versions and any pending comparison.
-        dismiss(at:date)
+        unavailable(key,at:date)
+        verifiedAt[key] = nil
+        removedAt.insert(Safety.digest(Data(key.utf8)))
     }
 
     public mutating func ingest(_ incoming: Turn, at date: Date = Date()) {
@@ -358,7 +367,9 @@ public struct Meeting {
             subject = explicit
         }
         mode = .answer
-        remoteFirstPerson = remote && !terms.isDisjoint(with:["my","mine","i"]) && terms.isDisjoint(with:["you","your"])
+        let possessive = !terms.isDisjoint(with:["my","mine"])
+        let callerAction = safe.lowercased().range(of:#"\bi(?:'ve|’ve| have)?\s+(built|shipped|did|led|designed|owned|implemented|tested|wrote|delivered)\b"#,options:.regularExpression) != nil
+        remoteFirstPerson = remote && (possessive || callerAction || terms.contains("i") && terms.isDisjoint(with:["you","your"]))
         askedAt = date
         question = safe
         let result = resolve(safe,at:date)

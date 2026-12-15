@@ -29,6 +29,14 @@ import Vision
     static func run(desk: Desk, folder: URL, draw: (String) throws -> UInt64) async throws {
         guard Bundle.main.bundleIdentifier == "io.github.nazeeh111.Cue.WindowLab",
               let stampFile = Bundle.main.url(forResource:"turns",withExtension:"json") else { return }
+        // The disposable hosted runner may lack Apple's en-US asset. This
+        // explicitly requested CI path does not install anything for Finder users.
+        let environment = ProcessInfo.processInfo.environment
+        if environment["GITHUB_ACTIONS"] == "true", environment["CUE_TEST_ENGLISH_ASSET"] == "1",
+           !(await SpeechAssets.installed()) {
+            do { try await SpeechAssets.install() }
+            catch { throw CueError.speech }
+        }
         let stamps = try JSONDecoder().decode([Stamp].self,from:Data(contentsOf:stampFile))
         guard stamps.count == 7, stamps[1].lane == 1, stamps[3].start - stamps[2].end > 0.5 else { throw CueError.invalid }
         let temp = FileManager.default.temporaryDirectory.appendingPathComponent("Cue-timing-"+UUID().uuidString)

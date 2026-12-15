@@ -151,6 +151,10 @@ public enum Grounding {
             s = s.replacingOccurrences(of: #"(?i)^(?:correction|actually|update|sorry|to correct that|i meant|let me correct that)[,:. -]+\s*"#, with: "", options: .regularExpression)
             let correction = s != before
             guard !s.hasPrefix("["), !s.lowercased().hasPrefix("draft ") else { return nil }
+            if citation.origin.isSpeech, correction, let denial = deniedDate(s) {
+                return Claim(owner:.unknown,stage:.uncertain,spoken:"Can we check the date?",citation:citation,
+                             topic:[],corrects:false,qualifiers:[denial],action:"date-denial",actor:"",object:[])
+            }
             if let bio = background(s,citation:citation,name:name,correction:correction) { return bio }
             guard !isQuestion(s), !s.contains("?"), s.count <= 170, s.count >= 4,
                   !s.lowercased().hasPrefix("if "), !s.lowercased().hasPrefix("maybe "),
@@ -161,7 +165,13 @@ public enum Grounding {
             var subject = group(1)
             let verb = group(2).lowercased(), tail = group(3)
             if ["have", "has"].contains(subject.words.last) { subject = subject.split(separator: " ").dropLast().joined(separator: " ") }
-            let actor = subject.lowercased()
+            // An adverb cannot turn a remote first-person claim into our own.
+            var actorParts = subject.lowercased().split(separator:" ").map(String.init)
+            while actorParts.count > 1, let last = actorParts.last,
+                  ["personally","actually","already","recently","just","directly","also","finally"].contains(last) {
+                actorParts.removeLast()
+            }
+            let actor = actorParts.joined(separator:" ")
             let owner: Ownership
             let who: String
             if actor == "i" && (citation.origin == .microphone || citation.origin == .profile) || (!name.trimmed.isEmpty && actor == name.trimmed.lowercased()) {
@@ -174,6 +184,7 @@ public enum Grounding {
                 owner = .other
                 who = citation.origin == .system ? (citation.label == "Call" ? "A caller" : citation.label) : "The author"
             } else {
+                guard Set(actor.words).isDisjoint(with:["i","mine","my","myself","me","we","us","our","you","your","yourself"]) else { return nil }
                 owner = .unknown
                 who = subject.initialUpper
             }
@@ -234,6 +245,22 @@ public enum Grounding {
         }
     }
 
+    private static func deniedDate(_ text: String) -> String? {
+        let words = text.words
+        guard words.count <= 7, Set(words).isSubset(of:dates.union(["on","not","instead","of"])),
+              let index = words.firstIndex(of:"not") else { return nil }
+        return words.dropFirst(index+1).first(where:dates.contains)
+    }
+
+    static func denial(of claim: Claim, in claims: [Claim], now: Date) -> Claim? {
+        guard status(claim), !claim.qualifiers.isEmpty else { return nil }
+        return claims.first { item in
+            let age = now.timeIntervalSince(item.citation.date)
+            return item.action == "date-denial" && age >= 0 && age <= 30*86400 &&
+                item.citation.date >= claim.citation.date && !item.qualifiers.isDisjoint(with:claim.qualifiers)
+        }
+    }
+
     static func overlap(_ a: Claim, _ b: Claim) -> Bool {
         return !a.topic.isEmpty && (a.topic.isSubset(of: b.topic) || b.topic.isSubset(of: a.topic))
     }
@@ -278,8 +305,11 @@ public enum Grounding {
         let verbs = ["build":"built","test":"tested","design":"designed","write":"wrote","implement":"implemented",
                      "review":"reviewed","merge":"merged","author":"authored","commit":"authored","prepare":"prepared","fix":"fixed","add":"added","lead":"led","own":"owned"]
         let requested = Set(words.compactMap { verbs[$0] ?? (contributions.contains($0) ? $0 : nil) })
+        if asked.isEmpty && words.count == 1 && !words.isDisjoint(with:["what","who","why","where","when","how","which"]) {
+            return clarify("Which part would you like me to clarify?")
+        }
         let usable = claims.filter { c in
-            asked.isEmpty || asked.isSubset(of:c.topic)
+            c.action != "date-denial" && (asked.isEmpty || asked.isSubset(of:c.topic))
         }
         let fresh = usable.filter {
             let age = now.timeIntervalSince($0.citation.date)
@@ -335,6 +365,9 @@ public enum Grounding {
             return clarify("Do we have a release confirmation, or is this still work in progress?",[chosen[0].citation])
         }
         for selected in chosen {
+            if let denied = denial(of:selected,in:claims,now:now) {
+                return clarify("Can we confirm the corrected date before I use it?",[selected.citation,denied.citation])
+            }
             let conflict = fresh.first { selected != $0 && incompatible(selected,$0) }
             if selected.stage == .uncertain || conflict?.stage == .uncertain {
                 let proof = [selected.citation] + (conflict.map { [$0.citation] } ?? [])

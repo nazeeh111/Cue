@@ -92,6 +92,9 @@ extension Grounding {
             return ask(action == .nextStep ? "Who will take the next step, and when should we check back?" :
                 "Could you recap the last decision for me?")
         }
+        if let denied = denial(of:claim,in:fresh,now:now) {
+            return ask("Can we confirm the corrected date before I use it?",[claim.citation,denied.citation])
+        }
         if claim.stage == .uncertain {
             return ask("Can we confirm what’s live in production and what’s still planned?",[claim.citation])
         }

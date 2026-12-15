@@ -4,6 +4,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      speech:
+        description: "Run the experimental on-device audio and rendered-frame test with system voices"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -62,6 +67,11 @@ jobs:
             echo "::error::$(tail -1 .verification-error)"
             exit 1
           }
+      - name: Apple speech through a rendered answer
+        id: speech
+        if: github.event_name == 'workflow_dispatch' && inputs.speech
+        timeout-minutes: 8
+        run: python3 scripts/hosted-replay.py
       - name: Record receiver status
         if: always()
         run: echo "ScreenCaptureKit receiver check — ${{ steps.receiver.outcome }}. Presentation window — ${{ steps.presentation.outcome }}. A skipped or failed result leaves that test unverified." >> "$GITHUB_STEP_SUMMARY"

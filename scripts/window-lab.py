@@ -14,7 +14,9 @@ import tempfile
 from pathlib import Path
 
 parser = argparse.ArgumentParser()
-parser.add_argument("--audio",action="store_true",help="Add the generated synthetic fixtures to the local lab only")
+voices=parser.add_mutually_exclusive_group()
+voices.add_argument("--audio",action="store_true",help="Add the generated synthetic fixtures to the local lab only")
+voices.add_argument("--apple-voices",action="store_true",help="Use the separately generated macOS test voices")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1]
 source = root/".build"/"debug"/"Cue"
@@ -32,9 +34,9 @@ with tempfile.TemporaryDirectory(prefix="Cue-view-") as work:
     info={"CFBundleIdentifier":identifier,"CFBundleExecutable":binary.name,
           "CFBundlePackageType":"APPL","CFBundleVersion":"1","CFBundleName":app.stem,
           "LSMinimumSystemVersion":"26.0","NSHighResolutionCapable":True}
-    if args.audio:
+    if args.audio or args.apple_voices:
         from voices import SCRIPT
-        source_dir = root/".work"/"speech"
+        source_dir = root/".work"/("system-voices" if args.apple_voices else "speech")
         timings = json.loads((source_dir/"reference.json").read_text())
         if [t["reference"] for t in timings] != [t[2] for t in SCRIPT]:
             raise ValueError("Use only the original generated seven-turn sample")

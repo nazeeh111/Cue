@@ -33,19 +33,21 @@ def emit(path, values, channels=1):
         f.setparams((channels,2,RATE,0,"NONE","NONE"))
         f.writeframes(values.tobytes())
 
-def make():
-    BASE.mkdir(exist_ok=True,parents=True)
+def make(folder=BASE, render=None):
+    folder.mkdir(exist_ok=True,parents=True)
     tracks = [array.array("h"),array.array("h")]
     truth = []
     until = 0
     for i,(voice,lane,text,gap) in enumerate(SCRIPT):
-        folder = BASE / f"vits-piper-en_US-{voice}-low-int8"
-        output = BASE / f"voice-{i}.wav"
+        voice_dir = BASE / f"vits-piper-en_US-{voice}-low-int8"
+        output = folder / f"voice-{i}.wav"
         stamp = output.with_suffix(".sha256")
         digest = hashlib.sha256((voice+" "+text).encode()).hexdigest()
-        if not output.exists() or not stamp.exists() or stamp.read_text() != digest:
-            subprocess.run([BIN / "sherpa-onnx-offline-tts",f"--vits-model={folder}/en_US-{voice}-low.onnx",
-                        f"--vits-tokens={folder}/tokens.txt",f"--vits-data-dir={folder}/espeak-ng-data",
+        if render is not None:
+            render(lane,text,output)
+        elif not output.exists() or not stamp.exists() or stamp.read_text() != digest:
+            subprocess.run([BIN / "sherpa-onnx-offline-tts",f"--vits-model={voice_dir}/en_US-{voice}-low.onnx",
+                        f"--vits-tokens={voice_dir}/tokens.txt",f"--vits-data-dir={voice_dir}/espeak-ng-data",
                         f"--output-filename={output}",text],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=1200)
             pcm(output)
             stamp.write_text(digest)
@@ -56,16 +58,16 @@ def make():
         tracks[lane].extend(values)
         until = start + len(values)
         truth.append(dict(start=start/RATE,end=until/RATE,lane=lane,reference=text))
-        print(f"{start / RATE:6.2f}s {voice:<6} {text}",flush=True)
+        print(f"{start / RATE:6.2f}s lane {lane} {text}",flush=True)
     for i in range(2):
         tracks[i].extend([0]*(until + RATE - len(tracks[i])))
     stereo = array.array("h",[0])*(2*len(tracks[0]))
     stereo[::2],stereo[1::2] = tracks
-    emit(BASE/"synthetic.wav",stereo,2)
+    emit(folder/"synthetic.wav",stereo,2)
     rng = random.Random(314159)
     noisy = array.array("h",(max(-32768,min(32767,v+rng.randint(-500,500))) for v in stereo))
-    emit(BASE/"noise.wav",noisy,2)
-    (BASE/"reference.json").write_text(json.dumps(truth,indent=2)+"\n")
+    emit(folder/"noise.wav",noisy,2)
+    (folder/"reference.json").write_text(json.dumps(truth,indent=2)+"\n")
 
 if __name__ == "__main__":
     make()
