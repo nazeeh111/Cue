@@ -7,6 +7,7 @@ from pathlib import Path
 import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import subprocess
+import sys
 import tempfile
 import threading
 
@@ -112,18 +113,25 @@ def inspect(directory, data):
                           capture_output=True, text=True, timeout=50)
     if leak.returncode == 0 or "Sample 4 · slide true · cue true" not in leak.stdout:
         raise RuntimeError("Failed to reject a visible card in the recording")
-    print(f"::notice::Browser decoded {int(data['decoded'])} frames with {data.get('codec')}. "
+    print(f"::notice::Receiving peer decoded {int(data['decoded'])} frames with {data.get('codec')}. "
           "Injected recording leak rejected.")
 
 
 if __name__ == "__main__":
     if os.environ.get("GITHUB_ACTIONS") != "true" or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         raise SystemExit("Use the compatibility workflow on an isolated GitHub-hosted Mac.")
-    print(subprocess.check_output([chrome, "--version"], text=True).strip())
     try:
         with tempfile.TemporaryDirectory(prefix="Cue-RTC-") as tmp:
-            inspect(Path(tmp), browser_frames(Path(tmp)))
-    except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as error:
+            if sys.argv[1:] == ["--browser"]:
+                print(subprocess.check_output([chrome, "--version"], text=True).strip())
+                report = browser_frames(Path(tmp))
+            elif not sys.argv[1:]:
+                from rtc_call import peer_frames
+                report = peer_frames(Path(tmp), frames)
+            else:
+                raise SystemExit("Use no arguments for native peers or --browser to test Chrome.")
+            inspect(Path(tmp), report)
+    except Exception as error:
         detail = str(error)[:190].replace("\n", " ")
-        print(f"::error::WebRTC check · {detail}", flush=True)
+        print(f"::error::WebRTC check · {type(error).__name__} · {detail}", flush=True)
         raise

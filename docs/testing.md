@@ -135,9 +135,11 @@ The diagnostic controls only its own test windows. The separate `cue-check` exec
 
 ### WebRTC receiver
 
-On a disposable GitHub-hosted Mac, the compatibility workflow feeds the two successful ScreenCaptureKit test images to [a browser sender](../scripts/rtc.mjs). Two real peer connections exchange the synthetic canvas with no external signaling or relay. The test does not request browser access to a desktop. Three ordered color markers distinguish the visible control, direct slide and Presentation slide. A moving patch keeps the encoder active.
+On a disposable GitHub-hosted Mac, the compatibility workflow passes the synthetic ScreenCaptureKit images **and recordings** to [two aiortc peers](../scripts/rtc_call.py). [aiortc](https://aiortc.readthedocs.io/en/latest/api.html), PyAV and Pillow run in a temporary test environment. They are not app dependencies. With no external signaling, STUN or TURN server, the sender transmits VP8 video to a second peer on the same machine. Corner markers separate the visible control, the direct window and Presentation, as well as still and movie inputs.
 
-The receiving peer supplies a live frame and records its own incoming video with MediaRecorder. Three samples come from decoding that recording at distinct playback times. The [test driver](../scripts/rtc-check.py) checks each mode using both a live and a replayed positive control, then inserts a visible control into the final video sample and requires the same checker to reject it. Inspect the individual step and its notices. These are two peers on one host. A video conferencing app can use a different capture source, scaling or composition.
+For each phase the receiving peer collects live video, writes 30 decoded frames to a lossless recording and reopens it. Three samples from different playback times and one live still go to the [test driver](../scripts/rtc-check.py). It checks each mode with a live and a recorded positive control. It then inserts a visible control into the final video sample and requires the same checker to reject it.
+
+A separate **browser** workflow input exercises [Chrome](../scripts/rtc.mjs) with the same stills and MediaRecorder. On a hosted Mac, Chrome failed to establish a peer connection. Both ends remained in the initial ICE state with zero frames, so that path remains unverified. A successful WebRTC transport does not establish the capture source or composition chosen by Zoom, Meet or Teams.
 
 ## Alternatives, controls and failure cases
 

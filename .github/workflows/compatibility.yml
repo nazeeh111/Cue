@@ -9,6 +9,10 @@ on:
         description: "Optional SHA-256 of the public v0.1.0 ZIP to launch and test on this exact revision"
         type: string
         required: false
+      browser:
+        description: "Also try experimental Chrome WebRTC negotiation on this hosted Mac"
+        type: boolean
+        default: false
       speech:
         description: "Run the experimental on-device audio and rendered-frame test with system voices"
         type: boolean
@@ -97,11 +101,31 @@ jobs:
           CUE_APP: ${{ steps.published.outputs.app || '.artifacts/latest/Cue.app/Contents/MacOS/Cue' }}
         continue-on-error: true
         run: python3 scripts/window-check.py --through-presenter
+      - name: Set up the isolated video test
+        if: steps.receiver.outcome == 'success' && steps.presentation.outcome == 'success'
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
       - name: Check decoded WebRTC video and its recording
         id: rtc
         if: steps.receiver.outcome == 'success' && steps.presentation.outcome == 'success'
         timeout-minutes: 5
-        run: python3 scripts/rtc-check.py
+        run: |
+          python3 -m venv .work/rtc-env
+          if ! .work/rtc-env/bin/python -m pip install --only-binary=:all: --no-cache-dir --report .work/wheels.json aiortc==1.17.2 Pillow==12.2.0 2> .work/dependency-error; then
+            echo "::error::Video test dependency unavailable · $(tail -1 .work/dependency-error)"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import json
+          rows = json.load(open(".work/wheels.json"))["install"]
+          packages = [item["metadata"]["name"]+"=="+item["metadata"]["version"]+" --hash=sha256:"+item["download_info"]["archive_info"]["hashes"]["sha256"] for item in rows]
+          print("::notice::Video dependencies · "+"|".join(sorted(packages)))
+          PY
+          .work/rtc-env/bin/python scripts/rtc-check.py
+      - name: Check experimental Chrome connection
+        if: github.event_name == 'workflow_dispatch' && inputs.browser && steps.receiver.outcome == 'success' && steps.presentation.outcome == 'success'
+        run: python3 scripts/rtc-check.py --browser
       - name: Verify public revision pair
         env:
           CUE_CI_GITHUB_TOKEN: ${{ github.token }}
