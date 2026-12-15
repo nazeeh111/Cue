@@ -86,7 +86,9 @@ public final class AudioConverter {
         if converter?.inputFormat != input.format {
             converter = AVAudioConverter(from:input.format,to:destination)
         }
-        let count = ceil(Double(input.frameLength)*destination.sampleRate/input.format.sampleRate) + 64
+        // A resampler can return buffered frames with the next input. Reserve a
+        // full audio block to avoid constraining the output at callback boundaries.
+        let count = ceil(Double(input.frameLength)*destination.sampleRate/input.format.sampleRate) + 4096
         guard let converter, count <= 2_000_000,
               let result = AVAudioPCMBuffer(pcmFormat:destination,frameCapacity:AVAudioFrameCount(count)) else { throw CueError.stopped }
         var supplied = false
@@ -99,6 +101,17 @@ public final class AudioConverter {
         }
         guard status != .error, error == nil else { throw CueError.stopped }
         return result
+    }
+
+    /// Finalize a finite input such as the compatibility fixture. Live Pause
+    /// intentionally drops the tail instead of forwarding it after consent ends.
+    public func drain() throws -> AVAudioPCMBuffer? {
+        guard let converter, let tail = AVAudioPCMBuffer(pcmFormat:destination,frameCapacity:8192) else { return nil }
+        var error: NSError?
+        let status = converter.convert(to:tail,error:&error) { _, flag in flag.pointee = .endOfStream; return nil }
+        guard status != .error && error == nil else { throw CueError.stopped }
+        self.converter = nil
+        return tail
     }
     public static var networkFormat: AVAudioFormat {
         AVAudioFormat(commonFormat:.pcmFormatInt16,sampleRate:16000,channels:1,interleaved:false)!

@@ -248,6 +248,7 @@ struct MeetingView: View {
                 Text(["","A caller asks about your work and the release.","A newer note changes the release date and status.","A caller contradicts the updated note."][desk.demoStep ?? 1])
                     .foregroundStyle(.secondary)
                 if let reply = desk.meeting.visible {
+                    CuePanel(desk:desk,embedded:true)
                     ForEach(Array(reply.evidence.enumerated()),id:\.offset) { _,c in EvidenceRow(citation:c) }
                     let prior = reply.prior.filter { !reply.evidence.contains($0) }
                     if let old = prior.last {
@@ -257,7 +258,7 @@ struct MeetingView: View {
                 }
                 HStack {
                     if desk.demoStep != 3 {
-                        Button(desk.demoStep == 1 ? "Apply revised note" : "Hear conflicting update") { desk.advance() }.buttonStyle(.borderedProminent)
+                        Button(desk.demoStep == 1 ? "Apply revised note" : "Add conflicting turn") { desk.advance() }.buttonStyle(.borderedProminent)
                     } else {
                         Button("Replay") { desk.stop(); desk.rehearse() }
                     }
@@ -265,12 +266,13 @@ struct MeetingView: View {
                 }
             }
         } else if desk.stopped {
-            if desk.entries.isEmpty && desk.meeting.turns.isEmpty {
+            if desk.entries.isEmpty && desk.meeting.turns.isEmpty && desk.meeting.documents.isEmpty {
                 HStack(spacing:12) {
                     CueMark().frame(width:28,height:28).foregroundStyle(Color.pine)
                     VStack(alignment:.leading,spacing:4) {
                         Text("Try a live correction").font(.headline)
-                        Text("A sample call and a revised release note. No recording.").font(.callout).foregroundStyle(.secondary)
+                        Text("A sample call and a revised release note.").font(.callout).foregroundStyle(.secondary)
+                        Toggle("Play synthetic voices",isOn:$desk.voiceExample).font(.callout).controlSize(.small)
                     }
                     Spacer()
                     Button("Rehearse") { desk.rehearse() }.controlSize(.large).buttonStyle(.borderedProminent)
@@ -278,8 +280,8 @@ struct MeetingView: View {
                 Divider()
             }
             HStack(spacing:20) {
-                Toggle("Microphone",isOn:$desk.consent.mic)
-                Toggle("System audio",isOn:$desk.consent.system)
+                Toggle("Microphone",isOn:$desk.consent.mic).onChange(of:desk.consent.mic) { _,_ in desk.consent.confirmed = false; desk.consent.sendAudio = false }
+                Toggle("System audio",isOn:$desk.consent.system).onChange(of:desk.consent.system) { _,_ in desk.consent.confirmed = false; desk.consent.sendAudio = false }
                 Spacer()
                 Picker("Transcription",selection:$desk.consent.engine) {
                     ForEach(Transcription.allCases,id:\.self) { item in Text(item.rawValue).tag(item) }
@@ -293,7 +295,7 @@ struct MeetingView: View {
                 }
             }
             if desk.consent.engine == .deepgram {
-                Toggle("Send both selected audio inputs to Deepgram for transcription. Usage may be billed.",isOn:$desk.consent.sendAudio)
+                Toggle("Send selected audio to Deepgram for transcription. Usage may be billed.",isOn:$desk.consent.sendAudio)
                 Button("Set up streaming key") { desk.page = .settings }.buttonStyle(.link)
             }
             HStack {
@@ -341,7 +343,7 @@ struct ConversationView: View {
         if desk.meeting.turns.isEmpty && desk.meeting.partials.isEmpty {
             Text("No conversation yet. Start listening with consent or try the sample.").foregroundStyle(.secondary)
         } else {
-            Text("\(desk.meeting.turns.count) turns · \(desk.meeting.interruptions) overlaps · \(desk.meeting.filtered) withheld").foregroundStyle(.secondary)
+            Text("\(desk.meeting.turns.count) turns · \(desk.meeting.interruptions) overlap\(desk.meeting.interruptions == 1 ? "" : "s") · \(desk.meeting.filtered) withheld").foregroundStyle(.secondary)
             ForEach([Origin.microphone,.system],id:\.self) { origin in
                 if let partial = desk.meeting.partials[origin] {
                     Text("\(origin == .microphone ? "You" : "Call") · \(partial)…").foregroundStyle(.secondary)

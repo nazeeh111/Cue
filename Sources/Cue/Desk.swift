@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import AVFoundation
 import UniformTypeIdentifiers
 import CueCore
 
@@ -60,6 +61,8 @@ enum SourceChoice: Equatable {
     @Published var entries = [SourceChoice]()
     @Published var sourceState = [String:String]()
     @Published var sync = true
+    @Published var voiceExample = false
+    private let speech = AVSpeechSynthesizer()
     @Published var provider = ProviderConfig(.local) {
         didSet { if provider != oldValue { invalidateProvider() } }
     }
@@ -152,6 +155,7 @@ enum SourceChoice: Equatable {
         }
     }
     func tick() {
+        guard !isDemo else { return }
         capture.check()
         if let begin { elapsed = Int(Date().timeIntervalSince(begin)) }
         let before = meeting.generation
@@ -165,7 +169,6 @@ enum SourceChoice: Equatable {
                 if syncTick % interval == 0 && refreshWork[entry.key] == nil { refresh(entry) }
             }
         }
-        if let screen = meeting.documents["snapshot"], Date().timeIntervalSince(screen.date) >= 60 { remove("snapshot") }
     }
     func changed(from old: UInt64) {
         guard old != meeting.generation else { return }
@@ -175,6 +178,11 @@ enum SourceChoice: Equatable {
         if !isDemo && meeting.pending == nil { rank() }
     }
     func stop(with reason: String = "Capture paused. Confirm consent to start again.") {
+        sync = false
+        verifyTicket = nil
+        verification?.cancel()
+        checking = false
+        speech.stopSpeaking(at:.immediate)
         startWork?.cancel()
         startWork = nil
         playback?.cancel()
@@ -190,7 +198,14 @@ enum SourceChoice: Equatable {
         consent.sendAudio = false
         shareText = false
         allowSnapshot = false
-        if isDemo { meeting = Meeting(name:name); demoStep = nil }
+        if isDemo {
+            let old = meeting
+            meeting = Meeting(name:name)
+            meeting.automatic = old.automatic
+            meeting.retention = old.retention
+            meeting.hide(old.hidden)
+            demoStep = nil
+        }
         meeting.pause()
         proof = false
         message = reason
@@ -214,7 +229,14 @@ enum SourceChoice: Equatable {
     }
 
     func rehearse() {
-        guard stopped, entries.isEmpty, meeting.turns.isEmpty else { return }
+        guard stopped, entries.isEmpty, meeting.turns.isEmpty, meeting.documents.isEmpty else { return }
+        snapshot.cancel()
+        allowSnapshot = false
+        stopRefresh()
+        cancelRank()
+        verifyTicket = nil
+        verification?.cancel()
+        checking = false
         let auto = meeting.automatic
         let retain = meeting.retention
         meeting = Meeting(name:name)
@@ -223,7 +245,7 @@ enum SourceChoice: Equatable {
         demoStep = 0
         consent.confirmed = false
         consent.sendAudio = false
-        message = "Synthetic transcript only. No devices or providers in use."
+        message = "Synthetic example. Microphone and system audio capture are off."
         Rehearsal.step(0,into:&meeting)
         advance()
         playback = Task { [weak self] in
@@ -241,6 +263,13 @@ enum SourceChoice: Equatable {
         Rehearsal.step(step+1,into:&meeting)
         if step == 0 && !meeting.automatic { meeting.hotkey() }
         demoStep = step+1
+        if voiceExample {
+            let script = [Rehearsal.question,"Correction. " + Rehearsal.revision,Rehearsal.dispute]
+            let utterance = AVSpeechUtterance(string:script[step])
+            utterance.voice = AVSpeechSynthesisVoice(language:step == 1 ? "en-GB" : "en-US")
+            speech.stopSpeaking(at:.immediate)
+            speech.speak(utterance)
+        }
         updateWindows()
     }
     func dismiss() {
@@ -254,7 +283,7 @@ enum SourceChoice: Equatable {
         meeting.hide(hide)
         proof = false
         cancelRank()
-        if hide { snapshot.cancel(); stopRefresh(); hideAll() }
+        if hide { snapshot.cancel(); speech.stopSpeaking(at:.immediate); stopRefresh(); hideAll() }
         updateWindows()
     }
     func request() {
@@ -265,6 +294,10 @@ enum SourceChoice: Equatable {
     }
     func ask() {
         guard !meeting.hidden, !isDemo, !typedQuestion.isEmpty else { return }
+        guard Safety.clean(typedQuestion) != nil else {
+            message = "Question withheld. Remove sensitive text or shorten it."
+            return
+        }
         if meeting.paused { meeting.resume() }
         let previous = meeting.generation
         meeting.ask(typedQuestion,force:true)
@@ -336,7 +369,7 @@ enum SourceChoice: Equatable {
         guard allowSnapshot, !isDemo, !meeting.hidden else { return }
         allowSnapshot = false
         snapshot.choose { [weak self] result in
-            guard let self, !self.meeting.hidden else { return }
+            guard let self, !self.meeting.hidden, !self.isDemo else { return }
             switch result {
             case .success(let doc):
                 self.meeting.reselect(doc.key)
@@ -357,6 +390,7 @@ enum SourceChoice: Equatable {
         cancelRank()
     }
     func verify() {
+        guard !isDemo else { return }
         invalidateProvider()
         let client = provider
         let ticket = UUID()
@@ -392,6 +426,7 @@ enum SourceChoice: Equatable {
             do {
                 let result = try await config.rank(input)
                 guard !Task.isCancelled, ticket == rankTicket, generation == meeting.generation else { return }
+                if let result, !meeting.claims.contains(where: { $0.citation == result }) { return }
                 ranked = result
                 providerState = "Evidence ranked · \(modelRequests) of 25 requests"
             } catch {

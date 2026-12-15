@@ -122,7 +122,7 @@ private final class FloatingCard: NSPanel {
         overlay.setFrameTopLeftPoint(NSPoint(x:bounds.maxX-448,y:bounds.maxY-24))
     }
     func refresh() {
-        item?.button?.title = desk.running ? " Cue •" : (desk.meeting.hidden ? " Cue –" : " Cue")
+        item?.button?.title = desk.running ? (desk.consent.engine == .deepgram ? " Cue • Streaming" : " Cue • Listening") : (desk.meeting.hidden ? " Cue –" : " Cue")
         item?.button?.toolTip = desk.status
         guard desk.meeting.visible != nil else {
             overlay.orderOut(nil)

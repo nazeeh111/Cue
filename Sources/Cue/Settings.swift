@@ -137,7 +137,7 @@ struct SettingsView: View {
                 HStack {
                     Button(desk.checking ? "Cancel" : "Verify with sample") {
                         if desk.checking { desk.invalidateProvider() } else { desk.verify() }
-                    }
+                    }.disabled(desk.isDemo)
                     Text(desk.providerState).font(.callout).foregroundStyle(.secondary)
                 }
                 if desk.provider.advisor.external {

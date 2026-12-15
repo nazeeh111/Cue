@@ -24,7 +24,7 @@ public struct Meeting {
     private var askedAt = Date.distantPast
     private var pendingAt = Date.distantPast
     private var partialDates = [Origin:Date]()
-    private var removedAt = [String:Date]()
+    private var removedAt = Set<String>()
     private var turnDates = [String:Date]()
     private var spoken = [Claim]()
     private var written = [String:[Claim]]()
@@ -69,9 +69,14 @@ public struct Meeting {
             partials[channel] = nil
             partialDates[channel] = nil
         }
+        // Each snapshot expires on its own clock. Historical proof must not extend it.
+        for doc in documents.values where doc.origin == .screen && date.timeIntervalSince(doc.date) >= 60 {
+            forget(doc.key,at:date)
+        }
         let savedPending = pending
         let expired = Set(turnDates.compactMap { date.timeIntervalSince($0.value) >= retention ? $0.key : nil })
         if !expired.isEmpty {
+            generation &+= 1
             expired.forEach { turnDates[$0] = nil }
             spoken.removeAll { expired.contains($0.citation.revision) }
             turns.removeAll { expired.contains($0.id) }
@@ -87,7 +92,7 @@ public struct Meeting {
 
     /// Replacing a document removes all superseded claims, including deleted lines.
     @discardableResult public mutating func replace(_ source: Document, at date: Date = Date()) -> Bool {
-        if let removed = removedAt[source.key], source.date <= removed { return false }
+        if removedAt.contains(source.key) { return false }
         if let prior = documents[source.key] {
             guard source.date >= prior.date, source.revision != prior.revision || source.date != prior.date else { return false }
         }
@@ -97,12 +102,12 @@ public struct Meeting {
         return true
     }
 
-    public mutating func reselect(_ key: String) { removedAt[key] = nil }
+    public mutating func reselect(_ key: String) { removedAt.remove(key) }
 
     public mutating func forget(_ key: String, at date: Date = Date()) {
         documents[key] = nil
         written[key] = nil
-        removedAt[key] = date
+        removedAt.insert(key)
         // Clear the card, including prior versions and any pending comparison.
         dismiss(at:date)
     }
@@ -121,7 +126,11 @@ public struct Meeting {
         turn.text = clean
         if let existing = turns.firstIndex(where: { $0.id == turn.id }) {
             guard turns[existing].text != turn.text else { suppressed += 1; return }
-            turns.remove(at:existing)
+            if turns[existing].text.words == turn.text.words { suppressed += 1; return }
+            let replaced = turns.remove(at:existing)
+            if question == replaced.text && !Grounding.isQuestion(turn.text) {
+                dismiss(at:date)
+            }
             spoken.removeAll { $0.citation.revision == turn.id }
         }
         if turns.suffix(16).contains(where: {
@@ -214,7 +223,7 @@ public struct Meeting {
         }
         changes += 1
         reply = Reply(words:revised.words,kind:revised.kind == .clarify ? .clarify : .correction,
-                      evidence:revised.evidence,question:q,prior:old.evidence)
+                      evidence:revised.evidence,question:q,prior:old.evidence.filter { $0.origin != .screen })
         nextUpdate = date.addingTimeInterval(4)
     }
 

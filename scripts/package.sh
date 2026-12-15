@@ -15,7 +15,7 @@ cue_swift_build() {
         swift build "$@"
     fi
 }
-cue_swift_build -j 2 -c "$config" --cache-path "$PWD/.build/swiftpm"
+cue_swift_build --product Cue -j 2 -c "$config" --cache-path "$PWD/.build/swiftpm"
 binary=$(cue_swift_build -c "$config" --cache-path "$PWD/.build/swiftpm" --show-bin-path)
 stage=$(mktemp -d "$PWD/.artifacts/build.XXXXXXXX")
 app="$stage/Cue.app"

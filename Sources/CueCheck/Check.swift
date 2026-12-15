@@ -10,6 +10,7 @@ import Vision
         do {
             let args = Array(CommandLine.arguments.dropFirst())
             switch args.first {
+            case "--turns": try turnStudy()
             case "--soak": try soak(minutes:Int(args.dropFirst().first ?? "90") ?? 90)
             case "--decoded":
                 guard args.count == 2 else { throw Failure.missingInput }
@@ -69,13 +70,13 @@ import Vision
     static func github(_ first: String,_ second: String) async throws {
         guard first.count == 40,second.count == 40 else { throw Failure.missingInput }
         var m = Meeting()
-        m.ingest(Turn(.microphone,Rehearsal.contribution,at:0))
         for (i,sha) in [first,second].enumerated() {
             let selection = try GitHubSource(repo:"nazeeh111/Cue",file:"Examples/Rollout.md",ref:sha)
             let doc = try await selection.load()
             guard doc.revision == sha, !doc.citations.isEmpty else { throw Failure.missingProof }
-            m.replace(doc.withIdentity("rollout"))
-            if i == 0 { m.ask(Rehearsal.question) }
+            if i == 0 { m.ingest(Turn(.microphone,Rehearsal.contribution,at:0),at:doc.date) }
+            m.replace(doc.withIdentity("rollout"),at:doc.date)
+            if i == 0 { m.ask(Rehearsal.question,at:doc.date) }
             printReply(m.reply)
         }
         guard m.reply?.kind == .correction, m.reply?.evidence.last?.revision == second,

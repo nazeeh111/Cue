@@ -26,20 +26,25 @@ jobs:
           swift test -j 2
           .build/debug/cue-check
           .build/debug/cue-check --soak 90
+          .build/debug/cue-check --turns
       - name: Build and verify distribution
         run: |
           ./scripts/package.sh
           codesign --verify --strict --verbose=2 .artifacts/latest/Cue.app
           (cd .artifacts/latest && shasum -a 256 -c *.sha256)
-      - name: Verify public revision pair
-        if: github.repository == 'nazeeh111/Cue' && github.event_name != 'pull_request'
-        run: .build/debug/cue-check --github 0be9081d39e200cad96ff3de3276d76673e0c525 9aa0556322fcfe1cd8f9b8d0e12863445ed3a522
       - name: Synthetic desktop and focus
         run: python3 scripts/window-check.py
       - name: Inspect received window and movie
         id: receiver
         continue-on-error: true
         run: python3 scripts/window-check.py --share-probe
+      - name: Verify public revision pair
+        if: always() && github.repository == 'nazeeh111/Cue' && github.event_name != 'pull_request'
+        run: |
+          .build/debug/cue-check --github 0be9081d39e200cad96ff3de3276d76673e0c525 9aa0556322fcfe1cd8f9b8d0e12863445ed3a522 2> .verification-error || {
+            echo "::error::$(tail -1 .verification-error)"
+            exit 1
+          }
       - name: Record receiver status
         if: always()
         run: echo "ScreenCaptureKit receiver check — ${{ steps.receiver.outcome }}. A skipped or failed result leaves exclusion unverified." >> "$GITHUB_STEP_SUMMARY"

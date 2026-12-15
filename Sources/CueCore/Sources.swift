@@ -94,6 +94,47 @@ public enum Transport {
     }
 
     public static func read(_ request: URLRequest) async throws -> Data {
+        do { return try await viaSession(request) }
+        catch let failure as URLError {
+            guard canUsePublicReader(request,failure.code) else { throw failure }
+            try Task.checkCancellation()
+            return try await publicReader(request)
+        }
+    }
+
+    /// Some hosts have a system HTTPS proxy but lack a working URLSession DNS
+    /// resolver. Restrict this secondary transport to the same public GET. Never
+    /// pass a credential, a header, a request body or a caller-supplied command.
+    static func canUsePublicReader(_ r: URLRequest,_ code: URLError.Code) -> Bool {
+        guard [.cannotFindHost,.dnsLookupFailed].contains(code), let url = r.url,
+              url.scheme == "https", url.host == "api.github.com", url.user == nil,
+              url.password == nil, url.port == nil, url.fragment == nil,
+              url.path.hasPrefix("/repos/"), r.httpMethod == "GET", r.httpBody == nil,
+              r.value(forHTTPHeaderField:"Authorization") == nil,
+              r.value(forHTTPHeaderField:"Cookie") == nil else { return false }
+        return true
+    }
+    private static func publicReader(_ request: URLRequest) async throws -> Data {
+        guard let url = request.url else { throw CueError.invalid }
+        let process = Process()
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = FileHandle.nullDevice
+        process.executableURL = URL(fileURLWithPath:"/usr/bin/curl")
+        process.arguments = ["-q","--silent","--fail","--proto","=https","--max-time","15","--max-filesize","1048576",
+                             "-A","Cue-macOS","-H","Accept: application/vnd.github+json","--url",url.absoluteString]
+        try Task.checkCancellation()
+        try process.run()
+        return try await withTaskCancellationHandler(operation:{
+            let data = try pipe.fileHandleForReading.readToEnd() ?? Data()
+            process.waitUntilExit()
+            try Task.checkCancellation()
+            guard process.terminationStatus == 0, data.count <= 1_048_576 else { throw CueError.offline }
+            return data
+        },onCancel:{ if process.isRunning { process.terminate() } })
+    }
+    private static func viaSession(_ request: URLRequest) async throws -> Data {
         let session = ephemeral()
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(for:request)
@@ -191,7 +232,13 @@ public struct GitHubSource: Sendable, Equatable {
             guard let c = try decoder.decode([Change].self,from:data).first else { throw CueError.invalid }
             change = c
         } else {
-            change = try decoder.decode(Change.self,from:await fetch(request("commits/\(ref)",[])))
+            // The Git database endpoint avoids downloading a potentially large patch.
+            struct Revision: Decodable {
+                let sha: String
+                let committer: Change.Commit.Author
+            }
+            let record = try decoder.decode(Revision.self,from:await fetch(request("git/commits/\(ref)",[])))
+            change = Change(sha:record.sha,commit:.init(committer:record.committer))
         }
         try Task.checkCancellation()
         guard change.sha.range(of:#"^[a-f0-9]{40}$"#,options:.regularExpression) != nil,
