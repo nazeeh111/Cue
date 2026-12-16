@@ -40,7 +40,9 @@ def scan_frames(images, label, visible=False):
         gray = image.convert("L").resize((152, 102))
         center = gray.crop((58, 43, 94, 63)).histogram()
         header = gray.crop((8, 3, 144, 41)).histogram()
-        dark = sum(center[:130])/sum(center)
+        # Translucent white-backed glass can sit just above mid-gray.
+        # Treat it as an obstruction even when the letters disappear.
+        dark = sum(center[:195])/sum(center)
         coverage.append(dark)
         if visible:
             if dark < 0.20:
@@ -53,7 +55,9 @@ def scan_frames(images, label, visible=False):
 def challenge(clean, card):
     altered = clean.copy()
     altered.paste(card, (168, 180), card)
-    for bad in (altered, Image.new("RGB", clean.size, "white")):
+    pale = clean.copy()
+    pale.paste((180,180,180), (168,180,592,332))
+    for bad in (altered, pale, Image.new("RGB", clean.size, "white")):
         try:
             scan_frames([clean]*14+[bad]+[clean]*15, "One-frame challenge")
         except RuntimeError as error:
@@ -61,7 +65,7 @@ def challenge(clean, card):
                 raise
         else:
             raise RuntimeError("Transient obstruction or empty frame escaped detection")
-    print("::notice::Single-frame leak and blank feed both rejected", flush=True)
+    print("::notice::Rejected a one-frame card, a pale obstruction and an empty frame", flush=True)
 
 
 def samples(path, frames, phase):

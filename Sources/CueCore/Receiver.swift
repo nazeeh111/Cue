@@ -48,7 +48,8 @@ public enum Receiver {
         let overlay = content.contains("search index") || content.contains("monday") || content.contains("correction") || content.contains("updated") || content.contains("rollout.md")
         let slide = content.contains("orchard") && content.contains("quarterly")
         // The synthetic slide has a white center. The ink panel spans its center.
-        // A dark obstruction fails even if OCR can't read its letters.
+        // Count midtones too. The translucent overlay can be lighter than
+        // 50% gray over white even when its letters are easy to read.
         let width = 96, height = 64
         guard let context = CGContext(data:nil,width:width,height:height,bitsPerComponent:8,bytesPerRow:width,
             space:CGColorSpaceCreateDeviceGray(),bitmapInfo:CGImageAlphaInfo.none.rawValue) else { throw CueError.unavailable }
@@ -59,7 +60,7 @@ public enum Receiver {
         for y in 24..<41 {
             for x in 29..<67 {
                 count += 1
-                if pixels[y*width+x] < 128 { dark += 1 }
+                if pixels[y*width+x] < 195 { dark += 1 }
             }
         }
         return Frame(slide:slide,cue:overlay,darkFraction:Double(dark)/Double(count),positive:positive)

@@ -122,6 +122,9 @@ The speech stage uses the uninterrupted stream. The decision replay resets conte
 
 ## Screen sharing
 
+The WebRTC test requires a visible positive control on the sender, the receiving track and the decoded recording. In the white center of the synthetic slide it counts pixels darker than 195 on a 0–255 scale, including translucent midtones. More than 20% coverage is required for the visible control. A clean sample must stay below 9% and the header must still be present. The test challenges this detector with one visible card, one pale gray obstruction and a blank frame inserted separately in the middle of a clean sequence. Vision checks the slide title and card words on the designated samples. The pixel test is specific to this fixture.
+
+
 - For a **single window**, choose **Sharing → One window → Run local check**. A successful result requires a readable positive control with the Cue card present. The received image and three movie samples must show the synthetic Orchard slide without the card. Both OCR and the dark area in the middle are checked. A blank frame fails.
 - For **Presentation**, choose **Sharing → Several apps → Check Presentation**. This test routes just the synthetic slide through the live renderer. It inspects the actual output window and a silent recording. It does not capture your desktop or verify the production display filter with real applications.
 - For **Zoom, Meet, Teams or a recorder**, choose **Show practice slide**. Share only the Orchard quarterly window. On a second device, check that the slide shows 24, 18 and 37 and that the dark Monday card is absent. Check the exported recording too. Repeat after moving the card, switching monitors and switching presenters. The practice slide closes after five minutes. This check has no automatic access to the meeting app or receiver.
