@@ -70,7 +70,7 @@ final class FloatingCard: NSPanel {
         window.isReleasedWhenClosed = false
         window.isRestorable = false
         window.center()
-        overlay = FloatingCard(CuePanel(desk:desk),size:.init(width:424,height:192))
+        overlay = FloatingCard(CuePanel(desk:desk),size:CuePanel.size)
         evidence = FloatingCard(ProofView(desk:desk),size:.init(width:424,height:348))
         overlay.title = "Cue suggestion"
         evidence.title = "Cue evidence"
@@ -92,6 +92,7 @@ final class FloatingCard: NSPanel {
         }
         desk.showProof = { [weak self] in
             guard let self, desk.meeting.visible != nil else { return }
+            if desk.reading { desk.reading = false }
             desk.proof.toggle()
             desk.updateHold()
             refresh()
@@ -160,6 +161,14 @@ final class FloatingCard: NSPanel {
             evidence.orderOut(nil)
             return
         }
+        let target = desk.reading ? CuePanel.expandedSize : CuePanel.size
+        let bounds = (overlay.screen ?? NSScreen.main)?.visibleFrame ?? overlay.frame
+        if overlay.frame.size != target || !bounds.contains(overlay.frame) {
+            let f = overlay.frame
+            let x = min(bounds.maxX-target.width,max(bounds.minX,f.maxX-target.width))
+            let y = min(bounds.maxY-target.height,max(bounds.minY,f.maxY-target.height))
+            overlay.setFrame(.init(origin:.init(x:x,y:y),size:target),display:true)
+        }
         if !overlay.isVisible { overlay.orderFrontRegardless() }
         if desk.proof {
             if !evidence.isVisible {
@@ -176,6 +185,7 @@ final class FloatingCard: NSPanel {
         guard !desk.locked else { return }
         if desk.meeting.hidden { desk.toggleHidden() }
         desk.proof = false
+        desk.reading = false
         desk.hoverCard(false)
         desk.updateHold()
         window.makeKeyAndOrderFront(nil)
@@ -227,7 +237,7 @@ final class FloatingCard: NSPanel {
         }
         if !desk.locked {
             menu.addItem(.separator())
-            for (index,title) in ["Catch up    ⌃⌥⌘B","Next step    ⌃⌥⌘N","Ask back    ⌃⌥⌘F"].enumerated() {
+            for (index,title) in ["Catch up    ⌃⌥⌘B","Next step    ⌃⌥⌘N","Ask back    ⌃⌥⌘F","Change reading size    ⌃⌥⌘R"].enumerated() {
                 let entry = menu.addItem(withTitle:title,action:#selector(menuAction(_:)),keyEquivalent:"")
                 entry.tag = index+9
                 entry.target = self
@@ -255,6 +265,10 @@ final class FloatingCard: NSPanel {
         case 9: desk.request(.catchUp)
         case 10: desk.request(.nextStep)
         case 11: desk.request(.followUp)
+        case 12:
+            guard desk.meeting.visible != nil, !desk.locked else { return }
+            desk.toggleReading()
+            if window.isKeyWindow { desk.collapse() }
         default: break
         }
     }
@@ -318,12 +332,51 @@ final class FloatingCard: NSPanel {
                 consent.orderOut(nil)
             }
             #endif
+            // Verify a real long reply, both background extremes and the
+            // exact compact/expanded bounds before exercising screen capture.
+            let fictional = Profile.example()
+            desk.meeting.apply(fictional)
+            desk.meeting.ask("How do you test a change?",force:true)
+            desk.updateWindows()
+            guard desk.meeting.continuation().count == 2 else { throw CueError.invalid }
+            desk.toggleReading()
+            try await Task.sleep(for:.milliseconds(300))
+            guard overlay.isVisible, !overlay.isKeyWindow, desk.meeting.holding else { throw CueError.invalid }
+            try snapshot(overlay,"long-answer")
+            for light in [true,false] {
+                let backdrop = light ? Color.white : Color.black
+                let sample = NSWindow(contentRect:NSMakeRect(0,0,484,212),styleMask:.borderless,backing:.buffered,defer:false)
+                sample.isReleasedWhenClosed = false
+                sample.isRestorable = false
+                let model = Desk()
+                model.meeting.apply(fictional)
+                model.meeting.ask("How do you test a change?",force:true)
+                sample.contentView = NSHostingView(rootView:ZStack {
+                    backdrop
+                    CuePanel(desk:model)
+                }.frame(width:484,height:212))
+                sample.center()
+                sample.orderFrontRegardless()
+                defer { sample.orderOut(nil) }
+                try await Task.sleep(for:.milliseconds(120))
+                try snapshot(sample,light ? "on-light" : "on-dark")
+            }
+            desk.toggleReading()
+            desk.meeting.apply(nil)
+            desk.updateWindows()
             let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
             desk.rehearse()
             let frame = overlay.frame
             try await Task.sleep(for:.milliseconds(200))
             guard overlay.isVisible, !overlay.isKeyWindow, desk.meeting.reply?.kind == .answer else { throw CueError.invalid }
             try snapshot(overlay,"answer")
+            desk.toggleReading()
+            try await Task.sleep(for:.milliseconds(220))
+            guard overlay.frame.size == CuePanel.expandedSize, desk.meeting.holding, !overlay.isKeyWindow else { throw CueError.invalid }
+            try snapshot(overlay,"reader")
+            desk.toggleReading()
+            try await Task.sleep(for:.milliseconds(160))
+            guard overlay.frame == frame, !overlay.isKeyWindow else { throw CueError.invalid }
             desk.advance()
             action(5)
             try await Task.sleep(for:.milliseconds(220))
@@ -405,12 +458,12 @@ private final class Hotkeys {
             return noErr
         },1,&eventType,Unmanaged.passUnretained(self).toOpaque(),&handler)
         guard status == noErr else { unavailable = ["all"]; return }
-        for (i,code) in [kVK_Return,kVK_ANSI_P,kVK_ANSI_H,kVK_ANSI_D,kVK_ANSI_L,kVK_ANSI_B,kVK_ANSI_N,kVK_ANSI_F,kVK_ANSI_E].enumerated() {
+        for (i,code) in [kVK_Return,kVK_ANSI_P,kVK_ANSI_H,kVK_ANSI_D,kVK_ANSI_L,kVK_ANSI_B,kVK_ANSI_N,kVK_ANSI_F,kVK_ANSI_E,kVK_ANSI_R].enumerated() {
             var ref: EventHotKeyRef?
-            let key = EventHotKeyID(signature:0x43756531,id:UInt32([1,2,3,4,8,9,10,11,5][i]))
+            let key = EventHotKeyID(signature:0x43756531,id:UInt32([1,2,3,4,8,9,10,11,5,12][i]))
             if RegisterEventHotKey(UInt32(code),UInt32(controlKey | optionKey | cmdKey),key,GetApplicationEventTarget(),0,&ref) == noErr, let ref {
                 refs.append(ref)
-            } else { unavailable.append(["Return","P","H","D","L","B","N","F","E"][i]) }
+            } else { unavailable.append(["Return","P","H","D","L","B","N","F","E","R"][i]) }
         }
     }
     deinit {

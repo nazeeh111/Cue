@@ -29,7 +29,40 @@ def frames_from_movie(path):
     return images
 
 
-def samples(path, frames):
+def scan_frames(images, label, visible=False):
+    # The synthetic slide has a white center, including after scaling. Test
+    # every frame, including those between OCR samples. A blank feed must
+    # also have real header ink. The corner phase marks are outside the crops.
+    if not images:
+        raise RuntimeError("No frames in "+label)
+    for index, image in enumerate(images):
+        gray = image.convert("L").resize((152, 102))
+        center = gray.crop((58, 43, 94, 63)).histogram()
+        header = gray.crop((8, 3, 144, 41)).histogram()
+        dark = sum(center[:130])/sum(center)
+        if visible:
+            if dark < 0.20:
+                raise RuntimeError(f"{label} frame {index} lost the positive control")
+        elif dark > 0.09 or sum(header[:205]) < 25:
+            raise RuntimeError(f"{label} frame {index} has an obstruction or empty slide")
+    print(f"::notice::{label} · checked {len(images)} frames",flush=True)
+
+
+def challenge(clean, card):
+    altered = clean.copy()
+    altered.paste(card, (168, 180), card)
+    for bad in (altered, Image.new("RGB", clean.size, "white")):
+        try:
+            scan_frames([clean]*14+[bad]+[clean]*15, "One-frame challenge")
+        except RuntimeError as error:
+            if "frame 14 " not in str(error):
+                raise
+        else:
+            raise RuntimeError("Transient obstruction or empty frame escaped detection")
+    print("::notice::Single-frame leak and blank feed both rejected", flush=True)
+
+
+def samples(path, frames, phase):
     # Archive the actual incoming frames losslessly after the WebRTC codec.
     # Decode the completed video file to get the three playback samples.
     with av.open(str(path), mode="w") as output:
@@ -47,6 +80,7 @@ def samples(path, frames):
     decoded = frames_from_movie(path)
     if len(decoded) != len(frames):
         raise ValueError("Incomplete WebRTC recording")
+    scan_frames(decoded,f"Decoded recording {phase}",phase==0)
     return [decoded[round((len(decoded)-1)*f)] for f in (0.15, 0.5, 0.85)]
 
 
@@ -56,10 +90,13 @@ class Slide(VideoStreamTrack):
         first = Image.open(root/"received.png").convert("RGB")
         other = Image.open(root/"relay"/"received.png").convert("RGB")
         visible = first.copy()
-        panel = Image.open(root/"positive.png").convert("RGBA").resize((424, 192))
-        visible.paste(panel, (168, 160), panel)
+        panel = Image.open(root/"positive.png").convert("RGBA").resize((424, 152))
+        visible.paste(panel, (168, 180), panel)
         self.stills = [visible, first, other]
         self.movies = [[visible], frames_from_movie(root/"received.mov"), frames_from_movie(root/"relay"/"received.mov")]
+        challenge(first, panel)
+        for phase in (1,2):
+            scan_frames(self.movies[phase],f"ScreenCaptureKit recording {phase}")
         self.phase = 0
         self.movie = False
         self.index = 0
@@ -124,7 +161,8 @@ async def exercise(directory: Path, fixtures: Path):
             video.phase = stage
             still = (await collect(3, False))[-1]
             recording = await collect(30, True)
-            playback = samples(directory/f"receiver-{stage}.mkv", recording)
+            scan_frames(recording,f"Remote track {stage}",stage==0)
+            playback = samples(directory/f"receiver-{stage}.mkv", recording, stage)
             results.append([png(still)] + [png(frame) for frame in playback])
         stats = await rx.getStats()
         packets = sum(getattr(s,"packetsReceived",0) for s in stats.values() if s.type == "inbound-rtp")

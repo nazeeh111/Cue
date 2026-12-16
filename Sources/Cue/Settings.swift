@@ -42,11 +42,12 @@ struct KeyField: View {
 }
 
 struct SettingsView: View {
+    @AppStorage("cue.overlay.solid") private var solid = false
     @ObservedObject var desk: Desk
     var body: some View {
         VStack(alignment:.leading,spacing:19) {
-            ToneSection(title:"Answer support",explanation:"Local rules and approved wording produce the spoken answer. A verified model can highlight related evidence.") {
-            Picker("Evidence ranking",selection:$desk.provider.advisor) {
+            ToneSection(title:"Answer support",explanation:"Choose a model to help find evidence or match your saved questions. Your approved wording stays intact.") {
+            Picker("Assistant",selection:$desk.provider.advisor) {
                 ForEach(Advisor.allCases,id:\.self) { advisor in Text(advisor.rawValue).tag(advisor) }
             }.onChange(of:desk.provider.advisor) { _,_ in desk.provider.model = "" }
 
@@ -56,7 +57,10 @@ struct SettingsView: View {
             case .codex:
                 Text("Uses an installed, signed-in Codex CLI with ephemeral read-only requests. Account usage limits apply.")
                 HStack {
-                    Button("Select Codex…") {
+                    if let path = Discovery.codex() {
+                        Button("Use installed Codex") { desk.provider.executable = path }.help(path.path)
+                    }
+                    Button("Choose file…") {
                         let panel = NSOpenPanel()
                         panel.title = "Select your installed codex executable"
                         panel.showsHiddenFiles = true
@@ -65,11 +69,11 @@ struct SettingsView: View {
                             desk.provider.executable = url
                         }
                     }
-                    Text(desk.provider.executable?.lastPathComponent ?? "No executable selected").foregroundStyle(.secondary)
+                    Text(desk.provider.executable?.lastPathComponent ?? "No CLI selected").foregroundStyle(.secondary).help(desk.provider.executable?.path ?? "")
                 }
             case .ollama:
                 Text("Use an existing local service on 127.0.0.1 port 11434.")
-                TextField("Installed local model ID",text:$desk.provider.model)
+                ModelBrowser(desk:desk)
             case .openAI:
                 TextField("OpenAI chat model ID",text:$desk.provider.model)
                 KeyField(desk:desk,service:.assistant,title:"OpenAI API key")
@@ -81,6 +85,12 @@ struct SettingsView: View {
                     }.buttonStyle(CueButton(.main)).disabled(desk.isDemo)
                     Text(desk.providerState).font(.callout).foregroundStyle(.secondary)
                 }
+                if desk.identity?.points.contains(where:{ $0.enabled }) == true {
+                    Toggle("Search my saved questions",isOn:$desk.matchEnabled)
+                        .disabled(!desk.advisorReady || (!desk.stopped && !desk.matchEnabled))
+                    Text("When you click Search, the selected model compares your question with up to six saved prompts. Saved replies stay here. Review the match before using it.")
+                        .font(.callout).foregroundStyle(Color.faint).fixedSize(horizontal:false,vertical:true)
+                }
                 if desk.provider.advisor.external {
                     Toggle("Allow up to 25 questions and six filtered excerpts per question to go to \(desk.provider.advisor.rawValue). Charges or quota use may apply.",isOn:$desk.shareText).disabled(!desk.verified || (!desk.stopped && !desk.shareText))
                     if !desk.stopped && !desk.shareText {
@@ -88,6 +98,9 @@ struct SettingsView: View {
                     }
                 }
             }
+            }
+            ToneSection(title:"Floating answer",explanation:"Open the book for sources. Click the title to return to Cue. Reduce Transparency on this Mac always takes priority.") {
+                Toggle("Use a solid background",isOn:$solid).toggleStyle(.switch)
             }
             ToneSection(title:"Credentials",explanation:"Optional keys are stored in this Mac’s Keychain. Delete them separately from your meeting data.") {
             KeyField(desk:desk,service:.github,title:"GitHub read-only token")

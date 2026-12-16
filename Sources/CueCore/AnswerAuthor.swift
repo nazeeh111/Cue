@@ -22,7 +22,8 @@ extension Profile {
         let query = canonical(phrase)
         return Set(points.compactMap { point in
             guard !query.isEmpty else { return point.id }
-            return canonical(point.question+" "+point.response+" "+point.short).contains(query) ? point.id : nil
+            let text = [point.question,point.response,point.short,point.detail ?? ""].joined(separator:" ")
+            return canonical(text).contains(query) ? point.id : nil
         })
     }
 
@@ -38,6 +39,7 @@ extension Profile {
         if Self.releaseLanguage(point.response) || Self.releaseLanguage(point.short) {
             return "For release dates and status, attach a current source instead."
         }
+        if let issue = point.detailIssue(in:self) { return issue }
         let prompts = point.question.components(separatedBy:"|")
         if !prompts.contains(where:canPrepare) { return "Use an individual question. Team and release updates need supporting facts." }
         return nil

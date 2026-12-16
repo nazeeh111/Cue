@@ -37,63 +37,128 @@ struct PanelButton: View {
     }
 }
 
+/// The tint applies only to the backdrop. Text and controls remain opaque.
+private struct FrostedPane: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .hudWindow
+        view.state = .active
+        view.appearance = NSAppearance(named:.darkAqua)
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 19
+        view.layer?.cornerCurve = .continuous
+        view.layer?.masksToBounds = true
+        return view
+    }
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
+}
+
 struct CuePanel: View {
+    static let size = NSSize(width:424,height:152)
+    static let expandedSize = NSSize(width:532,height:330)
     @ObservedObject var desk: Desk
     var embedded = false
-    var testing = false
+    @Environment(\.accessibilityReduceTransparency) private var reduce
+    @Environment(\.colorSchemeContrast) private var contrast
+    @AppStorage("cue.overlay.solid") private var solid = false
+    private let shape = RoundedRectangle(cornerRadius:19,style:.continuous)
+    @ViewBuilder private func reading(_ answer: Reply?) -> some View {
+        if desk.reading, let answer {
+            let more = desk.meeting.continuation()
+            ScrollView {
+                VStack(alignment:.leading,spacing:16) {
+                    Text(answer.styledWords(separate:true))
+                        .font(.system(size:desk.textSize,weight:.medium)).lineSpacing(4)
+                        .fixedSize(horizontal:false,vertical:true)
+                    if !more.isEmpty {
+                        Divider().overlay(.white.opacity(0.18))
+                        ForEach(Array(more.enumerated()),id:\.offset) { _,item in
+                            Text(item.words).font(.system(size:desk.textSize-2)).lineSpacing(4)
+                                .foregroundStyle(.white.opacity(0.91))
+                                .fixedSize(horizontal:false,vertical:true)
+                        }
+                    } else if answer.kind == .clarify && answer.evidence.count > 1 {
+                        Divider().overlay(.white.opacity(0.18))
+                        Text("What disagrees").font(.system(size:13,weight:.semibold)).foregroundStyle(answer.tone)
+                        ForEach(Array(answer.evidence.prefix(2).enumerated()),id:\.offset) { _,source in
+                            Text("“"+source.quote+"”").font(.system(size:desk.textSize-3))
+                                .foregroundStyle(.white.opacity(0.9)).fixedSize(horizontal:false,vertical:true)
+                        }
+                    }
+                }.frame(maxWidth:.infinity,alignment:.leading).padding(.trailing,9).padding(.vertical,12)
+            }.id(answer.signature).scrollIndicators(.automatic)
+        } else {
+            Text(answer?.styledWords() ?? AttributedString("I’ll wait for a question."))
+                .font(.system(size:20,weight:.medium)).lineSpacing(1.5)
+                .lineLimit(5).minimumScaleFactor(0.70).allowsTightening(true)
+                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
+                .accessibilityLabel(answer?.words ?? "Waiting for a question")
+        }
+    }
+    private var opaque: Bool { reduce || solid || contrast == .increased }
     var body: some View {
         let answer = desk.meeting.visible
-        let highlight = answer?.tone ?? .sea
-        VStack(alignment:.leading,spacing:0) {
-            HStack(spacing:7) {
-                CueMark().frame(width:18,height:18)
-                Text(answer?.header ?? desk.status).font(.system(size:13,weight:.semibold))
-                Spacer(minLength:1)
-                if desk.meeting.pending != nil {
-                    Button("Next") { desk.request() }.buttonStyle(.plain).help("Read the latest question")
-                } else if desk.isDemo { Text("Sample").font(.caption).foregroundStyle(.white.opacity(0.72)) }
-                if !embedded {
-                    HStack(spacing:1) {
-                        PanelButton(icon:desk.pin ? "pin.fill" : "pin",label:desk.pin ? "Release answer" : "Hold answer") { desk.togglePin() }
-                            .foregroundStyle(desk.pin ? highlight : Color.white.opacity(0.86))
-                        PanelButton(icon:"pause.fill",label:"Pause capture  ⌃⌥⌘P") { desk.stop() }
-                        PanelButton(icon:"eye.slash",label:"Hide Cue  ⌃⌥⌘H") { desk.toggleHidden() }
-                        PanelButton(icon:"xmark",label:"Dismiss answer  ⌃⌥⌘D") { desk.dismiss() }
-                    }.foregroundStyle(.white.opacity(0.86))
-                }
-            }.foregroundStyle(highlight).frame(height:28)
-            Text(answer?.styledWords() ?? AttributedString("I’ll wait for a question."))
-                .font(.system(size:20,weight:.medium)).lineSpacing(2).lineLimit(5).minimumScaleFactor(0.75)
-                .frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.leading)
-                .fixedSize(horizontal:false,vertical:false)
-                .accessibilityLabel(answer?.words ?? "Waiting for a question")
-            HStack {
-                if testing {
-                    Text("Practice only · Close from the Cue menu").foregroundStyle(.white.opacity(0.78))
-                } else if let answer, !answer.evidence.isEmpty {
-                    Button { desk.showProof() } label: {
-                        HStack(spacing:6) {
-                            Image(systemName:desk.proof ? "chevron.down" : "link")
-                            Text("\(answer.evidence.count) source\(answer.evidence.count == 1 ? "" : "s")")
+        let accent = answer?.tone ?? .sea
+        let title = answer?.kind == .clarify ? "Ask back" : answer?.kind == .correction ? "Updated" : desk.isDemo ? "Practice" : "Cue"
+        VStack(alignment:.leading,spacing:3) {
+            HStack(spacing:5) {
+                Button { if !embedded { desk.showSetup() } } label: {
+                    HStack(spacing:7) {
+                        if answer?.kind == .answer {
+                            CueMark().frame(width:17,height:17)
+                        } else {
+                            Image(systemName:answer?.kind == .clarify ? "questionmark.bubble.fill" : "arrow.triangle.2.circlepath")
+                                .font(.system(size:14,weight:.semibold))
                         }
-                    }.buttonStyle(.plain).foregroundStyle(highlight).help("Check the supporting conversation or revision  ⌃⌥⌘E")
-                    Spacer()
-                    Text(answer.evidence.last?.location ?? "").lineLimit(1).truncationMode(.middle)
-                        .foregroundStyle(.white.opacity(0.72)).monospacedDigit()
-                } else {
-                    Text("⌃⌥⌘Return to suggest").foregroundStyle(.white.opacity(0.72))
+                        Text(title).font(.system(size:13,weight:.semibold))
+                    }.frame(height:29).contentShape(Rectangle())
+                }.buttonStyle(.plain).foregroundStyle(accent).help("Return to Cue")
+                    .accessibilityLabel(title+", open Cue")
+                Spacer(minLength:2)
+                if !embedded {
+                    if desk.reading {
+                        PanelButton(icon:"textformat.size.smaller",label:"Smaller type") { desk.textSize = max(17,desk.textSize-2) }
+                        PanelButton(icon:"textformat.size.larger",label:"Larger type") { desk.textSize = min(31,desk.textSize+2) }
+                    }
+                    if desk.meeting.pending != nil {
+                        Button("Next") { desk.request() }.buttonStyle(.plain).foregroundStyle(accent)
+                            .font(.system(size:12,weight:.semibold))
+                    }
+                    if desk.matching || desk.canSearchAnswers || desk.suggestedCard != nil {
+                        PanelButton(icon:desk.matching ? "stop.circle" : "text.magnifyingglass",label:"Search my answers") {
+                            if desk.matching { desk.cancelRank() }
+                            else if desk.suggestedCard != nil { desk.showProof() }
+                            else { desk.searchAnswers() }
+                        }
+                    }
+                    PanelButton(icon:desk.reading ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                label:desk.reading ? "Compact answer  ⌃⌥⌘R" : "Read more  ⌃⌥⌘R") { desk.toggleReading() }
+                    if let answer, !answer.evidence.isEmpty {
+                        PanelButton(icon:desk.proof ? "book.fill" : "book",label:"Show evidence  ⌃⌥⌘E") { desk.showProof() }
+                            .foregroundStyle(desk.proof ? accent : Color.white)
+                    }
+                    PanelButton(icon:desk.pin ? "pin.fill" : "pin",label:desk.pin ? "Release answer" : "Hold answer") { desk.togglePin() }
+                        .foregroundStyle(desk.pin ? accent : Color.white)
+                    Rectangle().fill(.white.opacity(0.21)).frame(width:1,height:13).padding(.horizontal,2)
+                    PanelButton(icon:"pause.fill",label:"Pause capture  ⌃⌥⌘P") { desk.stop() }
+                    PanelButton(icon:"eye.slash",label:"Hide Cue  ⌃⌥⌘H") { desk.toggleHidden() }
+                    PanelButton(icon:"xmark",label:"Dismiss answer  ⌃⌥⌘D") { desk.dismiss() }
                 }
-                if !testing {
-                    Spacer(minLength:1)
-                    Button { desk.showSetup() } label: { Image(systemName:"rectangle.expand.vertical") }
-                        .buttonStyle(.plain).foregroundStyle(.white.opacity(0.79))
-                        .frame(width:22,height:22).help("Return to Cue").accessibilityLabel("Return to Cue")
-                }
-            }.font(.system(size:12,weight:.medium)).frame(height:20)
+            }.foregroundStyle(.white).frame(height:29)
+            reading(answer)
         }
-        .padding(.horizontal,19).padding(.vertical,13).frame(width:424,height:192)
-        .velvet(art:0.25,amber:answer?.kind == .clarify,strength:0.18,radius:18)
-        .overlay(alignment:.top) { Capsule().fill(.white.opacity(0.26)).frame(width:29,height:3).padding(.top,6) }
+        .padding(.leading,19).padding(.trailing,14).padding(.top,11).padding(.bottom,14)
+        .frame(width:desk.reading ? Self.expandedSize.width : Self.size.width,height:desk.reading ? Self.expandedSize.height : Self.size.height)
+        .foregroundStyle(.white)
+        .background {
+            ZStack {
+                if !opaque { FrostedPane().allowsHitTesting(false) }
+                shape.fill(Color.swatch(0x10191E).opacity(opaque ? 1 : 0.79))
+                shape.fill(LinearGradient(colors:[accent.opacity(0.085),.clear],startPoint:.topLeading,endPoint:.bottomTrailing))
+                shape.strokeBorder(.white.opacity(0.22),lineWidth:0.8)
+            }
+        }
         .environment(\.colorScheme,.dark)
         .onHover { if !embedded { desk.hoverCard($0) } }
     }
@@ -126,6 +191,11 @@ struct AnswerSurface: View {
                     Button("Next question") { desk.request() }.buttonStyle(CueButton(.glass,height:28))
                 }
                 Spacer()
+                Button {
+                    if !desk.reading { desk.toggleReading() }
+                    desk.collapse()
+                } label: { Label("Read more",systemImage:"text.alignleft") }
+                    .buttonStyle(CueButton(.glass,height:30)).help("Open a larger reading view  ⌃⌥⌘R")
                 Button { desk.collapse() } label: {
                     Label("Float answer",systemImage:"pip.enter")
                 }.buttonStyle(CueButton(.glass,height:30)).help("Keep the small answer visible and put the main window away")
@@ -136,6 +206,28 @@ struct AnswerSurface: View {
         .velvet(art:0.30,amber:reply.kind == .clarify,strength:0.22)
         .onHover { if !desk.isDemo { desk.hoverCard($0) } }
         .onDisappear { desk.hoverCard(false) }
+    }
+}
+
+struct AnswerChoice: View {
+    @ObservedObject var desk: Desk
+    var body: some View {
+        if let card = desk.suggestedCard {
+            VStack(alignment:.leading,spacing:10) {
+                SmallLabel("From my answers",.action)
+                Text(card.words).font(.system(size:17,weight:.medium)).fixedSize(horizontal:false,vertical:true)
+                HStack {
+                    Button("Use this answer") { desk.chooseAnswer() }.buttonStyle(CueButton(.main))
+                    Button("Skip") { desk.cancelRank() }.buttonStyle(CueButton(.flat))
+                }
+            }.padding(14).cueSurface()
+        } else if desk.canSearchAnswers || desk.matching {
+            Button {
+                if desk.matching { desk.cancelRank() } else { desk.searchAnswers() }
+            } label: {
+                Label(desk.matching ? "Cancel search" : "Search my answers",systemImage:desk.matching ? "stop.circle" : "text.magnifyingglass")
+            }.buttonStyle(CueButton(.line))
+        }
     }
 }
 
@@ -171,6 +263,7 @@ struct AnswerEvidence: View {
             !reply.evidence.contains(item) && !desk.meeting.claims.contains(where:{ $0.citation == item })
         }
         VStack(alignment:.leading,spacing:12) {
+            AnswerChoice(desk:desk)
             if !reply.evidence.isEmpty {
                 HStack(spacing:8) {
                     SmallLabel(reply.kind == .clarify && reply.evidence.count > 1 ? "What disagrees" : "What supports this")
@@ -194,6 +287,14 @@ struct AnswerEvidence: View {
             } else {
                 ForEach(Array(reply.evidence.enumerated()),id:\.offset) { _,item in
                     EvidenceRow(citation:item,framed:true)
+                }
+            }
+            let further = desk.meeting.continuation()
+            if !further.isEmpty {
+                DisclosureGroup("More supporting lines") {
+                    ForEach(Array(further.enumerated()),id:\.offset) { _,item in
+                        EvidenceRow(citation:item.source,framed:true)
+                    }
                 }
             }
             if let ranked = desk.ranked, !reply.evidence.contains(ranked) {

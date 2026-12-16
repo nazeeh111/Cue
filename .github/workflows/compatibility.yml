@@ -6,11 +6,11 @@ on:
   workflow_dispatch:
     inputs:
       stage_release:
-        description: "Attach the tested package to an empty v0.1.0 draft targeting this revision"
+        description: "Attach the tested package to an empty v0.2.0 draft targeting this revision"
         type: boolean
         default: false
       published_digest:
-        description: "Optional SHA-256 of the public v0.1.0 ZIP to launch and test on this exact revision"
+        description: "Optional SHA-256 of the public v0.2.0 ZIP to launch and test on this exact revision"
         type: string
         required: false
       browser:
@@ -81,15 +81,15 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]
-          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v0.1.0" --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/v0.2.0" --jq .sha)" = "$GITHUB_SHA"
           mkdir -p .work/downloaded
-          gh release download v0.1.0 --repo "$GITHUB_REPOSITORY" --dir .work/downloaded --pattern 'Cue-0.1.0-arm64.zip*'
-          zip=.work/downloaded/Cue-0.1.0-arm64.zip
+          gh release download v0.2.0 --repo "$GITHUB_REPOSITORY" --dir .work/downloaded --pattern 'Cue-0.2.0-arm64.zip*'
+          zip=.work/downloaded/Cue-0.2.0-arm64.zip
           test "$(shasum -a 256 "$zip" | cut -d' ' -f1)" = "$EXPECTED"
           python3 scripts/check-package.py "$zip"
           ditto -x -k "$zip" .work/downloaded
           echo "app=.work/downloaded/Cue.app/Contents/MacOS/Cue" >> "$GITHUB_OUTPUT"
-          echo "::notice::Verified public v0.1.0 on $GITHUB_SHA · ZIP SHA-256 $EXPECTED"
+          echo "::notice::Verified public v0.2.0 on $GITHUB_SHA · ZIP SHA-256 $EXPECTED"
       - name: Launch the extracted release and check focus
         env:
           CUE_APP: ${{ steps.published.outputs.app || '.artifacts/latest/Cue.app/Contents/MacOS/Cue' }}
@@ -121,6 +121,7 @@ jobs:
             echo "::error::Video test dependency unavailable · $(tail -1 .work/dependency-error)"
             exit 1
           fi
+          .work/rtc-env/bin/python scripts/contrast.py
           .work/rtc-env/bin/python scripts/rtc-check.py
       - name: Check experimental Chrome connection
         if: github.event_name == 'workflow_dispatch' && inputs.browser && steps.receiver.outcome == 'success' && steps.presentation.outcome == 'success'
@@ -171,7 +172,7 @@ jobs:
         if: github.event_name == 'workflow_dispatch' && inputs.stage_release && inputs.published_digest == '' && github.repository == 'nazeeh111/Cue' && github.ref == 'refs/heads/main'
         run: |
           set -euo pipefail
-          zip=Cue-0.1.0-arm64.zip
+          zip=Cue-0.2.0-arm64.zip
           mkdir -p distribution
           cp ".artifacts/latest/$zip" ".artifacts/latest/$zip.sha256" distribution/
           python3 scripts/check-package.py "distribution/$zip"
@@ -184,8 +185,8 @@ jobs:
           retention-days: 3
           if-no-files-found: error
           path: |
-            distribution/Cue-0.1.0-arm64.zip
-            distribution/Cue-0.1.0-arm64.zip.sha256
+            distribution/Cue-0.2.0-arm64.zip
+            distribution/Cue-0.2.0-arm64.zip.sha256
 
   stage:
     name: Attach tested package to matching draft
@@ -206,14 +207,14 @@ jobs:
         working-directory: distribution
         run: |
           set -euo pipefail
-          zip=Cue-0.1.0-arm64.zip
+          zip=Cue-0.2.0-arm64.zip
           digest=$(sha256sum "$zip" | cut -d' ' -f1)
           test "$(cat "$zip.sha256")" = "$digest  $zip"
-          gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets |
+          gh release view v0.2.0 --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets |
             jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha and (.assets|length)==0' ||
-            { echo "::error::An empty v0.1.0 draft targeting this exact revision is required."; exit 1; }
-          gh release upload v0.1.0 "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" ||
+            { echo "::error::An empty v0.2.0 draft targeting this exact revision is required."; exit 1; }
+          gh release upload v0.2.0 "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" ||
             { echo "::error::Unable to attach files to draft."; exit 1; }
-          gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" --json isDraft,assets |
+          gh release view v0.2.0 --repo "$GITHUB_REPOSITORY" --json isDraft,assets |
             jq -e '.isDraft and (.assets|length)==2'
-          echo "::notice::Draft v0.1.0 on $GITHUB_SHA · SHA-256 $digest"
+          echo "::notice::Draft v0.2.0 on $GITHUB_SHA · SHA-256 $digest"

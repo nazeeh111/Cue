@@ -87,6 +87,15 @@ enum SourceChoice: Equatable {
     @Published var hasSpeech = false
     @Published var installing = false
     @Published var proof = false
+    @Published var reading = false
+    @Published var textSize: CGFloat = 23
+    func toggleReading() {
+        guard meeting.visible != nil, !locked else { return }
+        reading.toggle()
+        if reading { proof = false }
+        updateHold()
+        updateWindows()
+    }
     @Published var pin = false
     private var overCard = false
     @Published var demoStep: Int?
@@ -108,9 +117,59 @@ enum SourceChoice: Equatable {
     }
     @Published var shareText = false {
         didSet {
-            if !shareText { cancelRank() }
+            if !shareText { matchEnabled = false; cancelRank() }
             else if !oldValue { consent.confirmed = false; modelRequests = 0 }
         }
+    }
+    @Published var matchEnabled = false {
+        didSet {
+            if matchEnabled != oldValue {
+                consent.confirmed = false
+                if !matchEnabled { cancelRank() }
+            }
+        }
+    }
+    @Published var suggestedCard: Reply?
+    @Published var matching = false
+    private var selectedCard: (PromptMatch,Citation)?
+    var canSearchAnswers: Bool {
+        guard !isDemo, !locked, !matching, matchEnabled, !meeting.hidden, advisorReady,
+              provider.advisor != .local, modelRequests < 25 else { return false }
+        return meeting.matchingPrompts() != nil
+    }
+    func searchAnswers() {
+        guard canSearchAnswers, let plan = meeting.matchingPrompts() else { return }
+        cancelRank()
+        matching = true
+        modelRequests += 1
+        let ticket = UUID(), config = provider
+        rankTicket = ticket
+        rankTask = Task {
+            defer { if rankTicket == ticket { matching = false } }
+            do {
+                let choice = try await config.rank(plan.input)
+                guard !Task.isCancelled, ticket == rankTicket, meeting.generation == plan.generation else { return }
+                if let choice, let reply = meeting.matchedAnswer(plan,choice:choice) {
+                    selectedCard = (plan,choice)
+                    suggestedCard = reply
+                    if !proof { showProof() }
+                } else { message = "No close match. Try a different question in My profile." }
+                providerState = "Checked saved questions · \(modelRequests) of 25 requests"
+            } catch {
+                guard !Task.isCancelled, ticket == rankTicket else { return }
+                providerState = CueError.message(error)
+                message = providerState
+                verified = false
+            }
+        }
+    }
+    func chooseAnswer() {
+        guard let (plan,choice) = selectedCard, advisorReady, matchEnabled else { return }
+        let before = meeting.generation
+        if meeting.useMatch(plan,choice:choice) {
+            if proof { showProof() }
+            changed(from:before)
+        } else { cancelRank() }
     }
     @Published var verified = false
     @Published var checking = false
@@ -366,10 +425,11 @@ enum SourceChoice: Equatable {
     }
     func togglePin() { pin.toggle(); updateHold() }
     func updateHold() {
-        let hold = meeting.visible != nil && (pin || proof || overCard)
+        let hold = meeting.visible != nil && (reading || pin || proof || overCard)
         if meeting.holding != hold { meeting.hold(hold) }
     }
     func clearHold() {
+        reading = false
         overCard = false
         pin = false
         proof = false
@@ -404,6 +464,7 @@ enum SourceChoice: Equatable {
     func request(_ action: QuickAction = .answer) {
         guard !meeting.paused, !meeting.hidden, !probing else { return }
         let previous = meeting.generation
+        if reading { reading = false; updateHold() }
         meeting.perform(action)
         changed(from:previous)
     }
@@ -490,11 +551,18 @@ enum SourceChoice: Equatable {
     }
     func chooseNote() {
         let panel = NSOpenPanel()
-        panel.title = "Select one Markdown note"
+        panel.title = "Select Markdown notes for this meeting"
         panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
+        panel.allowsMultipleSelection = true
         panel.allowedContentTypes = [UTType(filenameExtension:"md") ?? .plainText]
-        if panel.runModal() == .OK, let url = panel.url { add(.note(url)) }
+        if panel.runModal() == .OK {
+            let pending = panel.urls.filter { url in !entries.contains(where:{ $0.key == url.path }) }
+            guard entries.count + pending.count <= 8 else {
+                message = "Choose up to \(8-entries.count) more files. Nothing was added."
+                return
+            }
+            for url in pending { add(.note(url)) }
+        }
     }
     func readWindow() {
         guard allowSnapshot, !isDemo, !meeting.hidden else { return }
@@ -522,7 +590,7 @@ enum SourceChoice: Equatable {
         cancelRank()
     }
     func verify() {
-        guard !isDemo else { return }
+        guard !isDemo, !locked, !meeting.hidden else { return }
         invalidateProvider()
         let client = provider
         let ticket = UUID()
@@ -564,6 +632,9 @@ enum SourceChoice: Equatable {
         }
     }
     func cancelRank() {
+        matching = false
+        selectedCard = nil
+        suggestedCard = nil
         ranked = nil
         rankTicket = nil
         rankTask?.cancel()

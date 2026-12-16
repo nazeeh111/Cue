@@ -126,7 +126,8 @@ import Vision
             for (index,url) in files.enumerated() {
                 let text = try await readFrame(url)
                 let words = [["index","friday"],["index","monday"],["confirm"],["index","monday"],["export","panel"]]
-                let retired = index > 0 && text.contains("friday")
+                let clutter = ["rollout","sources","00:11","00:13","44dd0b","8a95a6"].contains(where:text.contains)
+                let retired = clutter || index > 0 && text.contains("friday")
                 item.visible.append(!retired && index < words.count && words[index].allSatisfy { text.contains($0) })
             }
             let encoder = JSONEncoder()

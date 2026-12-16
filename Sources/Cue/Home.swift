@@ -132,6 +132,10 @@ struct MeetingView: View {
                     desk.page = .sources
                 }
                 Color.outline.frame(height:1).padding(.leading,59)
+                SetupRow(icon:"cpu",color:.blueInk,title:"Assistant",detail:desk.provider.advisor == .local ? "On this Mac · Choose AI or CLI" : desk.provider.advisor.rawValue + (desk.verified ? " · Verified" : " · Verify"),compact:compact) {
+                    desk.page = .settings
+                }
+                Color.outline.frame(height:1).padding(.leading,59)
                 SetupRow(icon:"waveform",color:.blueInk,title:"Audio & timing",detail:desk.inputSummary,compact:compact) {
                     open(.audio)
                 }

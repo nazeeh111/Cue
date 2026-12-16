@@ -82,6 +82,9 @@ struct AudioSetup: View {
                         notice("Deepgram receives raw audio. Cue requests exclusion from model improvement. Rates may vary.",warning:true)
                         Button("Set up streaming key") { close(); desk.page = .settings }.buttonStyle(.link)
                     }
+                    if desk.matchEnabled {
+                        notice("Search can share up to six saved questions with \(desk.provider.advisor.rawValue) when you request a match.",warning:desk.provider.advisor.external)
+                    }
                     if desk.shareText && desk.provider.advisor.external {
                         notice("Filtered text sharing is enabled for \(desk.provider.advisor.rawValue). Check Connections to change it.",warning:true)
                     }

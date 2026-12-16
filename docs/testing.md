@@ -4,9 +4,9 @@ Everything in this procedure uses synthetic speech, invented projects or public 
 
 ## From Finder
 
-1. Extract the [release ZIP](https://github.com/nazeeh111/Cue/releases/download/v0.1.0/Cue-0.1.0-arm64.zip). Open the app and confirm **Capture off**. There should be no microphone, screen or provider request on a fresh launch.
+1. Extract the [release ZIP](https://github.com/nazeeh111/Cue/releases/download/v0.2.0/Cue-0.2.0-arm64.zip). Open the app and confirm **Capture off**. There should be no microphone, screen or provider request on a fresh launch.
 2. Choose **Try a live correction**. In **Answer**, check the speaker’s index and the team’s Friday release. **Revision** should keep the index, replace Friday with a Monday plan and show both versions of line 3. **Conflict** should ask a question. Use the three step buttons to go back and compare.
-3. Choose **Float answer**, switch to a text editor and keep typing. Check the source count, hold with the pin, hide, show, dismiss and pause. The floating answer and its proof window must not take the editor’s input focus. Open Cue again from its menu bar.
+3. Choose **Float answer**, switch to a text editor and keep typing. Open the book to inspect proof, expand and collapse with ⌃⌥⌘R, hold with the pin, hide, show, dismiss and pause. The floating answer and its proof window must not take the editor’s input focus. Open Cue again from its menu bar.
 4. Choose **My profile → Try a fictional example**. Preview the introduction and the Garden alias. Try **My work → Review wording**. Test a private topic and switch between short and long answers. See the [profile guide](personalization.md).
 5. In **Meeting → Start meeting**, change the selected inputs. Check that the consent control resets. Cancel without starting. **Audio & timing** also lets you review the configuration without starting.
 6. Run the [sharing checks](#screen-sharing). You can use all of these tests without an external account.
@@ -28,7 +28,7 @@ swift build --product cue-check -j 2
 .build/debug/cue-check --personal
 python3 scripts/check-cycles.py
 ./scripts/package.sh
-python3 scripts/check-package.py .artifacts/latest/Cue-0.1.0-arm64.zip
+python3 scripts/check-package.py .artifacts/latest/Cue-0.2.0-arm64.zip
 git status --short
 ```
 
@@ -36,9 +36,9 @@ For a release comparison, check out its tag before building. The GitHub check re
 
 The package check reopens the ZIP, validates the digest, file list, executable, usage strings, icon and version, then verifies the extracted signature in a fresh temporary folder. A successful local signature check cannot establish notarization. macOS file providers may add metadata to an expanded app in a synced folder.
 
-Maintainers can stage a package from the **macOS compatibility** workflow on the main branch. Create an empty v0.1.0 release draft targeting the exact commit SHA. Select **stage_release** and leave the digest empty. After all mandatory checks pass, a separate job with no source checkout attaches only the ZIP and checksum to that draft. This job cannot replace assets or publish the draft. Compare the two jobs’ SHA-256 notices with the uploaded asset digest before publication.
+Maintainers can stage a package from the **macOS compatibility** workflow on the main branch. Create an empty v0.2.0 release draft targeting the exact commit SHA. Select **stage_release** and leave the digest empty. After all mandatory checks pass, a separate job with no source checkout attaches only the ZIP and checksum to that draft. This job cannot replace assets or publish the draft. Compare the two jobs’ SHA-256 notices with the uploaded asset digest before publication.
 
-For a receiving-side check of the uploaded release, run **macOS compatibility** from the v0.1.0 revision and enter the 64-character SHA-256 from a trusted local build in **published_digest**. The workflow requires the tag to resolve to the checked revision, downloads the actual GitHub assets, compares the expected hash before extraction, and uses the downloaded executable for the focus, capture and video checks. An empty digest tests the runner’s own build.
+For a receiving-side check of the uploaded release, run **macOS compatibility** from the v0.2.0 revision and enter the 64-character SHA-256 from a trusted local build in **published_digest**. The workflow requires the tag to resolve to the checked revision, downloads the actual GitHub assets, compares the expected hash before extraction, and uses the downloaded executable for the focus, capture and video checks. An empty digest tests the runner’s own build.
 
 ### Streaming and account limits
 

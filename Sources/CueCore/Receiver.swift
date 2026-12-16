@@ -45,7 +45,7 @@ public enum Receiver {
         request.recognitionLanguages = ["en-US"]
         try VNImageRequestHandler(cgImage:image).perform([request])
         let content = (request.results ?? []).compactMap { $0.topCandidates(1).first?.string }.joined(separator:" ").lowercased()
-        let overlay = content.contains("search index") || content.contains("monday") || content.contains("correction")
+        let overlay = content.contains("search index") || content.contains("monday") || content.contains("correction") || content.contains("updated") || content.contains("rollout.md")
         let slide = content.contains("orchard") && content.contains("quarterly")
         // The synthetic slide has a white center. The ink panel spans its center.
         // A dark obstruction fails even if OCR can't read its letters.

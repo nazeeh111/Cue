@@ -13,9 +13,13 @@
 | Window text | One user-selected window, one local OCR pass. Text expires after a minute. | Approve each read separately. Forget it earlier in Sources. Screen excerpts stay out of model ranking. |
 | Presentation | A separate silent video surface requests display content with Cue excluded. Other applications and notifications may appear. | Confirm before creating it. Select only the Presentation window in the meeting app. Stop from Cue or the menu bar. |
 | Local sharing check | Cue opens two synthetic windows and creates temporary images and a short silent movie of its own windows. | Start or cancel explicitly. The test directory is removed on normal completion or cancellation. A forced quit may leave synthetic test files in temporary storage. |
-| Selected Markdown | Reads one chosen Obsidian note or Markdown file at a time. No vault scan. | Refresh, Forget or Clear session. Source files are never edited. |
+| Selected Markdown | Reads only selected Obsidian notes or Markdown files. Select up to eight together. No vault scan. | Refresh, Forget or Clear session. Source files are never edited. |
 | Selected GitHub content | GET requests to the GitHub API for a chosen repository, file path or commit metadata. No write operation. | Choose public access or explicitly enable a saved read-only token. A blank revision follows new changes. |
-| Personal profile | In-memory draft, active workspace, optional encrypted local copy. | Review imported text, choose whether to save, detach or delete. No profile passages go into ranking. |
+| Personal profile | In-memory draft, active workspace, optional encrypted local copy. | Review imported text, choose whether to save, detach or delete. Evidence ranking excludes profile passages. Optional question matching shares selected prompts. |
+
+Looking up a public GitHub handle queries GitHub for recent public repositories without a token. Loading selected content is a separate request. Listing installed Ollama models queries the loopback service. Check where that service actually runs inference.
+
+**Search my saved questions** is a separate opt-in. When you request a match, Cue sends the caller’s question and up to six eligible prompt fields, including alternate phrasings, to the verified model. Leave it off for sensitive prompts. Cue keeps the stored replies and extended answers out of that request. A match requires your approval before Cue shows your wording as the answer.
 
 The default suggestion engine works locally. It uses explicit English statements and approved responses. Optional model ranking highlights a related passage in the evidence view. It cannot change the spoken line.
 

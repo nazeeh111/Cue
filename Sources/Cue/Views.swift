@@ -139,7 +139,7 @@ private struct RailLink: View {
 private struct ShortcutGuide: View {
     @Binding var show: Bool
     var warning: String
-    private let keys = [("Suggest","↩"),("Check evidence","E"),("Catch up","B"),("Next step","N"),
+    private let keys = [("Suggest","↩"),("Check evidence","E"),("Read more","R"),("Catch up","B"),("Next step","N"),
                         ("Ask back","F"),("Pause or stop","P"),("Hide or show","H"),("Dismiss","D"),("Share lock","L")]
     var body: some View {
         VStack(alignment:.leading,spacing:15) {

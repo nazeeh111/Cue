@@ -16,6 +16,7 @@ public struct TalkingPoint: Codable, Identifiable, Sendable, Equatable {
     public var question = ""
     public var response = ""
     public var short = ""
+    public var detail: String?
     public var enabled = true
     public init(_ trigger: String = "", _ response: String = "", short: String = "") {
         self.question = trigger
@@ -88,6 +89,7 @@ public struct Profile: Codable, Identifiable, Equatable, Sendable {
             guard pair.count == 2, pair.allSatisfy({ !$0.isEmpty && $0.count <= 72 }) else { throw ProfileProblem.alias }
         }
         for point in points {
+            guard point.detailIssue(in:self) == nil else { throw ProfileProblem.detail }
             guard !point.question.trimmed.isEmpty, !point.response.trimmed.isEmpty,
                   point.question.count <= 350, point.response.count <= 178, point.short.count <= 110 else {
                 throw ProfileProblem.point
@@ -181,6 +183,7 @@ public enum ProfileProblem: String, LocalizedError {
     case sensitive = "Remove credentials, links, email addresses or overly long lines before saving."
     case format = "Check the name, workspace, handle and length limits."
     case point = "Give each question a response of up to 178 characters. Short replies can use up to 110."
+    case detail = "Check the extra lines in Answers for length, private topics or status claims."
     case alias = "Use one alias per line, such as Compass = Search."
     case importFormat = "No new pairs found. Put Q and A on adjacent lines, omit release claims and keep answers under 179 characters."
     case locked = "Couldn’t unlock the saved profiles. Your existing file was left untouched."

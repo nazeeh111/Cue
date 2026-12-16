@@ -8,6 +8,20 @@ public struct Meeting {
     public var retention: TimeInterval = 1800
     public var readingTime: TimeInterval = 4
     private var readingInterval: TimeInterval { min(30,max(1,readingTime)) }
+    private var selectedPrompt: UUID?
+
+    /// The person saw the proposed wording and explicitly chose to use it.
+    @discardableResult public mutating func useMatch(_ match: PromptMatch, choice: Citation, at now: Date = Date()) -> Bool {
+        guard let replacement = matchedAnswer(match,choice:choice,at:now),
+              let i = match.input.evidence.firstIndex(of:choice), now.timeIntervalSince(askedAt) < min(90,retention) else { return false }
+        selectedPrompt = match.ids[i]
+        reply = replacement
+        generation &+= 1
+        changes += 1
+        nextUpdate = now.addingTimeInterval(readingInterval)
+        return true
+    }
+
     private var subject = Set<String>()
     public private(set) var paused = false
     public private(set) var hidden = false
@@ -66,6 +80,14 @@ public struct Meeting {
         let prompt = profile?.expand(question) ?? question
         let answer = Grounding.resolve(question:prompt,claims:claims,name:name,now:date,preferred:preferred,context:subject)
         let local = Reply(words:answer.words,kind:answer.kind,evidence:answer.evidence,question:question)
+        if let id = selectedPrompt, let profile,
+           let point = profile.points.first(where:{ $0.id == id && $0.enabled }),
+           let trigger = point.question.components(separatedBy:"|").first,
+           let saved = profile.personalReply(to:trigger), saved.kind == .answer,
+           local.kind == .clarify, local.evidence.isEmpty {
+            let candidate = Reply(words:saved.words,kind:.answer,evidence:saved.evidence,question:question)
+            return Grounding.checked(candidate,claims:claims,name:name,now:date)
+        }
         if let approved = profile?.personalReply(to:question) {
             let conflict = local.kind == .clarify && local.evidence.count >= 2
             if !conflict { return Grounding.checked(approved,claims:claims,name:name,now:date) }
@@ -93,6 +115,7 @@ public struct Meeting {
     }
     public mutating func resume() { paused = false; generation &+= 1 }
     public mutating func dismiss(at date: Date = Date()) {
+        selectedPrompt = nil
         mode = .answer
         dismissed = question?.words.joined(separator:" ") ?? ""
         dismissedAt = date
@@ -351,6 +374,7 @@ public struct Meeting {
     public mutating func perform(_ action: QuickAction, at date: Date = Date()) {
         guard !paused && !hidden else { return }
         if action == .answer { hotkey(at:date); return }
+        selectedPrompt = nil
         mode = action
         subject.removeAll()
         remoteFirstPerson = false
@@ -390,6 +414,7 @@ public struct Meeting {
             }
         }
         pending = nil
+        selectedPrompt = nil
         generation &+= 1
         let terms = Set(safe.words)
         let explicit = Grounding.topics(profile?.expand(safe) ?? safe,name:name)

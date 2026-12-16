@@ -42,7 +42,7 @@ A: I start with a case we got wrong. Then I try a harder example.
 Short: I start with a case we got wrong.
 ```
 
-Imported answers start disabled. Review each one, enable it, and choose **Try it**. You can keep up to 100 question cards. Each long answer can contain 178 characters and each short version 110. Release status must come from current evidence. Conflicting facts, tied matches with different answers, filtered text and statements that are too old can lead to a question instead.
+Imported answers start disabled. Review each one, enable it, and choose **Try it**. You can keep up to 100 question cards. The lead answer can contain 178 characters and each short version 110. Add up to four lines of 200 characters each under **If they ask for more**. Press ⌃⌥⌘R to read them at your own pace. The book opens the supporting material. Release status must come from current evidence. Conflicting facts, tied matches with different answers, filtered text and statements that are too old can lead to a question instead.
 
 ## Choose how long it lasts
 
@@ -51,4 +51,4 @@ Imported answers start disabled. Review each one, enable it, and choose **Try it
 - **Clear session** drops the transcript, selected sources and in-memory edits. If the active workspace has a saved copy, Cue returns to it. A saved profile has its own deletion action.
 - **Detach** removes the active profile from the current session. **Delete saved profile** removes the chosen saved copy from this Mac. Deleting the last profile also removes its encryption key.
 
-Switch workspaces with the current session stopped and cleared. Aliases, answer cards and stored profile lines stay out of provider ranking. If you speak or type the same words into a call or attach them as a separate source, the sharing choices for that input apply. Read [data handling](privacy.md) before connecting a service.
+Switch workspaces with the current session stopped and cleared. Evidence ranking excludes stored profile lines and answer cards. Separately, **Search my saved questions** lets a verified model compare your caller’s question with up to six saved question fields. The model suggests a match. You decide whether to use the saved wording. If you speak or type the same words into a call or attach them as a separate source, the sharing choices for that input apply. Read [data handling](privacy.md) before connecting a service.

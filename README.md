@@ -1,8 +1,8 @@
 # Cue
 
-A meeting copilot for Apple silicon Macs. Cue puts one short answer next to your call. Click the source count to see who said it, which line changed, or exactly what a GitHub commit supports.
+A meeting copilot for Apple silicon Macs. Cue puts a sentence you can say next to your call. Expand it when you need more detail. Click the book to see who said it, which line changed, or exactly what a GitHub commit supports.
 
-[Download Cue 0.1.0](https://github.com/nazeeh111/Cue/releases/download/v0.1.0/Cue-0.1.0-arm64.zip) · [SHA-256](https://github.com/nazeeh111/Cue/releases/download/v0.1.0/Cue-0.1.0-arm64.zip.sha256) · [Measurements](docs/measurements.md) · [Product specification](docs/product.md) · [Privacy](docs/privacy.md)
+[Download Cue 0.2.0](https://github.com/nazeeh111/Cue/releases/download/v0.2.0/Cue-0.2.0-arm64.zip) · [SHA-256](https://github.com/nazeeh111/Cue/releases/download/v0.2.0/Cue-0.2.0-arm64.zip.sha256) · [Measurements](docs/measurements.md) · [Product specification](docs/product.md) · [Privacy](docs/privacy.md)
 
 **Early English-language release for macOS 26 and later.** Local answers use evidence rules and wording you approve. Cue can miss unfamiliar phrasing, speaker changes or misheard negatives. Follow the evidence before relying on a suggestion.
 
@@ -16,7 +16,7 @@ A meeting copilot for Apple silicon Macs. Cue puts one short answer next to your
 
 ## Watch an answer change
 
-The sample runs automatically. Jump between **Answer**, **Revision** and **Conflict** to inspect each step. Choose **Float answer** to try the compact overlay. Its source count opens the original words.
+The sample runs automatically. Jump between **Answer**, **Revision** and **Conflict** to inspect each step. Choose **Float answer** to try the compact overlay. The book opens the original words.
 
 | When the caller asks what you built and what shipped | Cue suggests |
 | --- | --- |
@@ -28,6 +28,12 @@ The sample runs automatically. Jump between **Answer**, **Revision** and **Confl
 
 These are invented examples. The built-in sample uses local revisions. The compatibility suite also retrieves the two linked GitHub commits and tests the change against a freshly read Markdown file.
 
+## Keep talking when they ask for more
+
+Press **⌃⌥⌘R** to open a scrollable reader. Change the text size without switching apps. Cue holds the current question while you read. A correction can still replace an obsolete answer. If sources disagree, read the conflicting statements before asking for clarification.
+
+Write up to four extra lines under **My profile → Answers → If they ask for more**. For a source-based reply, Cue can show up to three related facts with their supporting passages in the book. The compact view keeps the names of files and revisions out of the way. [Try the reader and review the criteria](docs/reading.md).
+
 ## Make it sound like you
 
 Open **My profile** before attaching sources. Use a workspace per role or client. Add your role, introduction and current priorities. In **My work**, write one fact per line, starting with “I” for your contributions and “The team” for shared work. You can also import an approved text document, Markdown file or text-based résumé PDF for review.
@@ -36,7 +42,7 @@ Use **Review wording** to check how Cue reads your facts. In **Answers**, add a 
 
 ## Start a call
 
-- **Sources** reads selected Obsidian Markdown files, GitHub Markdown revisions or commit titles. Enter a full SHA to pin a revision or leave it blank to follow changes. Commit credit requires an exact GitHub login match. A commit alone cannot establish a release.
+- **Sources** reads selected Obsidian Markdown files, GitHub Markdown revisions or commit titles. Look up a public GitHub username, paste a commit or Markdown permalink, or choose several notes at once. Enter a full SHA to pin a revision or leave it blank to follow changes. Commit credit requires an exact GitHub login match. A commit alone cannot establish a release.
 - **Meeting → Audio & timing** lets you choose the microphone, system audio or both, optionally limit system audio to one app, select a time limit and set how long turns stay in memory. Install the English speech model if prompted. Use headphones to reduce echo.
 - Explain the selected inputs, retention and any provider sharing. Choose **Start meeting**, review the inputs, confirm everyone agrees and select **Start listening**. Each optional window snapshot needs separate approval.
 - **Conversation** lets you search by speaker or words, inspect overlaps and correct a turn. Changing a speaker or a word rechecks the answer and the overlap markers. Apple speech separates the microphone from the call mix. Deepgram can supply speaker labels within the remote mix.
@@ -62,11 +68,11 @@ Use the menu bar or hold **Control + Option + Command** with one key below. Clic
 | B | Catch up | N | Next step |
 | F | Ask back | D | Dismiss |
 | P | Pause capture | H | Hide or show Cue |
-| L | Lock for sharing | | Unlock from the Cue menu |
+| L | Lock for sharing | R | Expand or collapse |
 
 ## Optional services
 
-Local rules and Apple speech need no provider key. **Connections** can verify an installed Apple Intelligence model, an authenticated Codex CLI, an explicitly chosen Ollama model or an OpenAI API model using a synthetic question. A verified model can highlight related evidence. Model-written claims never enter the spoken answer. Deepgram is a separate opt-in that sends selected raw audio. Account limits and fees may apply. [Review what leaves the Mac](docs/privacy.md).
+Local rules and Apple speech need no provider key. **Connections** can verify an installed Apple Intelligence model, an authenticated Codex CLI, an explicitly chosen Ollama model or an OpenAI API model using a synthetic question. A verified model can highlight related evidence. Choose **Search my saved questions** to let the model suggest a matching answer when Cue misses a paraphrase. This shares the current question and up to six saved prompts. Your responses stay on your Mac and you review the match. Model-written claims never enter the spoken answer. Deepgram is a separate opt-in that sends selected raw audio. Account limits and fees may apply. [Review what leaves the Mac](docs/privacy.md).
 
 ## Build and test
 

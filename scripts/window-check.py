@@ -15,7 +15,7 @@ def run(args):
     except subprocess.TimeoutExpired:
         raise SystemExit("Window test timed out. A logged-in macOS desktop is required.")
 run([app,"--self-check"] + (["--share-probe"] if share else []) + (["--through-presenter"] if relay else []))
-for name in ("answer","setup","correction","conflict","evidence","rehearsal"):
+for name in ("reader","answer","setup","correction","conflict","evidence","rehearsal"):
     assert (output/(name+".png")).stat().st_size > 500
 if share:
     run([check,"--receiver",output/"positive.png",output/"received.png",output/"received.mov"])

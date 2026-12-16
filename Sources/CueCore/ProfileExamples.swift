@@ -21,6 +21,7 @@ extension Profile {
                          "I ask what evidence would change each person’s mind. Then we test the smallest point of disagreement.",
                          short:"I ask what would change each person’s mind.")
         ]
+        result.points[0].detail = "I ask a teammate to try the same steps without seeing my solution.\nIf our results differ, I look for the first step where we took different paths."
         return result
     }
 

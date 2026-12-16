@@ -404,6 +404,13 @@ struct EditProfile: View {
             field("My answer · up to 178 characters",prompt:"I start by…",text:point.response,multiline:true)
                 .focused($editing,equals:point.wrappedValue.id)
             field("Short version · optional",prompt:"One line in your voice",text:point.short)
+            DisclosureGroup("If they ask for more") {
+                Text("Up to four extra lines, 200 characters each. Expand the floating answer to read them.")
+                    .font(.caption).foregroundStyle(Color.faint).fixedSize(horizontal:false,vertical:true)
+                TextEditor(text:Binding(get:{ point.wrappedValue.detail ?? "" },set:{ point.wrappedValue.detail = $0 }))
+                    .font(.body).frame(minHeight:100).padding(6)
+                    .background(Color.paper,in:RoundedRectangle(cornerRadius:8))
+            }
             if let message = desk.draft.issue(with:point.wrappedValue) {
                 Label(message,systemImage:"info.circle").font(.caption).foregroundStyle(Color.amberInk)
                     .fixedSize(horizontal:false,vertical:true)

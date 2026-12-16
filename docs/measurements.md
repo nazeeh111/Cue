@@ -1,5 +1,7 @@
 # What the tests establish
 
+These are the 0.1 series trials. See [the new reader and compatibility checks](reading.md) for 0.2.
+
 Cue recovered the intended answer on 30-minute and 90-minute synthetic calls with a known remote speaker. With an unidentified call mix it left a disputed release open. The experiment repeats a narrow script. One noisy short-call transcription lost a question. The native language model also repeated an obsolete date. Both failures are detailed below.
 
 All audio came from synthetic voices. The test Mac used Apple silicon and macOS 27.2.1 under unusually high load. The hosted compatibility checks used macOS 26. The trials used no real meetings, personal notes, paid model requests or third-party meeting accounts.

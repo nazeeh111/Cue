@@ -37,7 +37,7 @@ import CueCore
         let model = Desk()
         model.demoStep = 2
         for i in 0...2 { Rehearsal.step(i,into:&model.meeting) }
-        let panel = FloatingCard(CuePanel(desk:model,embedded:true,testing:true),size:NSSize(width:424,height:192))
+        let panel = FloatingCard(CuePanel(desk:model,embedded:true),size:CuePanel.size)
         panel.title = "Synthetic Cue check"
         card = panel
         if method == .practice {
@@ -50,7 +50,7 @@ import CueCore
                 done("Practice ended. Only a separate receiver can verify your meeting app.")
             }
             sample.orderFrontRegardless()
-            panel.setFrameOrigin(.init(x:sample.frame.midX-212,y:sample.frame.midY-150))
+            panel.setFrameOrigin(.init(x:sample.frame.midX-212,y:sample.frame.midY-104))
             panel.orderFrontRegardless()
             task = Task { [weak self] in
                 do {
@@ -123,7 +123,7 @@ import CueCore
         slide.orderFrontRegardless()
         let previous = panel.frame
         defer { relay?.stop(); slide.orderOut(nil); panel.setFrame(previous,display:true) }
-        panel.setFrameOrigin(.init(x:slide.frame.midX-212,y:slide.frame.midY-150))
+        panel.setFrameOrigin(.init(x:slide.frame.midX-212,y:slide.frame.midY-104))
         panel.orderFrontRegardless()
         try await Task.sleep(for:.milliseconds(500))
         guard panel.isVisible, slide.frame.contains(panel.frame) else { throw CueError.invalid }
@@ -136,7 +136,7 @@ import CueCore
                $0.owningApplication?.processID == ProcessInfo.processInfo.processIdentifier }) else { throw CueError.permission }
         let positive = SCStreamConfiguration()
         positive.width = 848
-        positive.height = 384
+        positive.height = 304
         positive.showsCursor = false
         positive.capturesAudio = false
         positive.captureMicrophone = false
@@ -155,7 +155,7 @@ import CueCore
             }), output.windowID != target.windowID else { throw CueError.permission }
             destinationWindow = output
             try Task.checkCancellation()
-            panel.setFrameOrigin(.init(x:stage.frame.midX-212,y:stage.frame.midY-150))
+            panel.setFrameOrigin(.init(x:stage.frame.midX-212,y:stage.frame.midY-104))
             guard stage.isVisible, panel.isVisible, stage.frame.contains(panel.frame) else { throw CueError.invalid }
         }
         let filter = SCContentFilter(desktopIndependentWindow:destinationWindow)
@@ -178,14 +178,30 @@ import CueCore
         let movie = SCRecordingOutput(configuration:record,delegate:observer)
         try stream.addRecordingOutput(movie)
         try Task.checkCancellation()
+        // Exercise the larger reading surface too. This window contains only
+        // the scripted correction and cannot open the user's saved workspace.
+        let alternate = Desk()
+        alternate.demoStep = 2
+        for i in 0...2 { Rehearsal.step(i,into:&alternate.meeting) }
+        alternate.reading = true
+        let reader = FloatingCard(CuePanel(desk:alternate,embedded:true),size:CuePanel.expandedSize)
+        reader.title = "Synthetic reading check"
+        reader.setFrameOrigin(.init(x:stage.frame.midX-266,y:stage.frame.midY-165))
+        defer { reader.orderOut(nil) }
         try await stream.startCapture()
         do {
             try await Task.sleep(for:.milliseconds(800))
             try Task.checkCancellation()
             guard panel.isVisible, stage.isVisible else { throw CueError.stopped }
-            panel.setFrameOrigin(.init(x:stage.frame.midX-268,y:stage.frame.midY-108))
+            panel.setFrameOrigin(.init(x:stage.frame.midX-268,y:stage.frame.midY-63))
             guard stage.frame.contains(panel.frame) else { throw CueError.invalid }
-            try await Task.sleep(for:.milliseconds(1200))
+            try await Task.sleep(for:.milliseconds(350))
+            try Task.checkCancellation()
+            guard stage.frame.contains(reader.frame) else { throw CueError.invalid }
+            reader.orderFrontRegardless()
+            try await Task.sleep(for:.milliseconds(850))
+            guard reader.isVisible, !reader.isKeyWindow else { throw CueError.stopped }
+            reader.orderOut(nil)
         } catch {
             try? await stream.stopCapture()
             throw error

@@ -37,7 +37,7 @@ let phase = 0, counter = 0
 function draw() {
   source.drawImage(phase === 2 ? relay : direct, 0, 0, 760, 512)
   // Phase zero intentionally includes the card over the slide at actual size.
-  if (phase === 0) source.drawImage(positive, 168, 160, 424, 192)
+  if (phase === 0) source.drawImage(positive, 168, 180, 424, 152)
   source.fillStyle = ['red','lime','blue'][phase]
   source.fillRect(0,0,24,24)
   // Keep the sender changing so a frozen stream cannot pass a frame count.

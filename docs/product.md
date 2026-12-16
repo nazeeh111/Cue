@@ -70,7 +70,7 @@ Prefer a single presentation window. Window capture through an explicit [ScreenC
 
 ## How a meeting moves through Cue
 
-The interface is organized around three actions. **Ask** works before recording and on a call. **Start meeting** opens input selection, billing notices and consent before any listening. **Float answer** puts away the setup window and keeps a fixed 424 × 192 point card available. A 1060 × 738 point workspace gives personal work and team evidence separate columns. At compact width the profile preview moves below the editor. The two decorative voice traces stay still even during capture. The status text and menu indicate what is actually running.
+The interface is organized around three actions. **Ask** works before recording and on a call. **Start meeting** opens input selection, billing notices and consent before any listening. **Float answer** puts away the setup window and keeps a 424 × 152 point card available. **Read more** opens a 532 × 330 point reader. [Reading and sharing criteria](reading.md) cover the two sizes, longer replies, saved questions and receiver checks. A 1060 × 738 point workspace gives personal work and team evidence separate columns. At compact width the profile preview moves below the editor. The two decorative voice traces stay still even during capture. The status text and menu indicate what is actually running.
 
 | Step | Implementation | Check that matters |
 | --- | --- | --- |

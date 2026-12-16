@@ -28,7 +28,7 @@ struct SourcesView: View {
                     Label("Read only",systemImage:"lock").font(.callout).foregroundStyle(Color.faint)
                 }
                 HStack(spacing:11) {
-                    SourceTile(name:"Obsidian",detail:"One Markdown file",symbol:"doc.text",color:.plumInk) {
+                    SourceTile(name:"Obsidian",detail:"Choose .md notes",symbol:"doc.text",color:.plumInk) {
                         desk.chooseNote()
                     }.disabled(full)
                     SourceTile(name:"GitHub",detail:"Notes or commits",symbol:"chevron.left.forwardslash.chevron.right",
@@ -111,11 +111,23 @@ struct SourcesView: View {
     }
     private var githubPanel: some View {
         VStack(alignment:.leading,spacing:13) {
+            PublicRepositories(repo:$repo,history:$history,file:$file,sha:$sha,key:$key,desk:desk)
             Picker("Evidence",selection:$history) {
                 Text("Markdown").tag(false)
                 Text("Commit titles").tag(true)
             }.pickerStyle(.segmented).labelsHidden().controlSize(.large)
-            TextField("Owner/repository",text:$repo).controlSize(.large)
+            TextField("Owner/repo or GitHub link",text:$repo).controlSize(.large)
+                .onChange(of:repo) { _,entry in
+                    guard entry.hasPrefix("https://"), let address = try? RepositoryAddress(entry) else { return }
+                    repo = address.name
+                    if let filePath = address.file { file = filePath; history = false }
+                    if address.commit { history = true }
+                    sha = address.revision ?? ""
+                }
+            if repo.hasPrefix("https://") {
+                Text("Paste a repository link, a full commit link or a file permalink with its full SHA. For a moving file use owner/repo and the path.")
+                    .font(.callout).foregroundStyle(Color.amberInk)
+            }
             if history {
                 Text("Up to 12 commit titles. Individual credit requires an exact match to your GitHub handle in My profile. Commits alone cannot establish a release.")
                     .font(.callout).foregroundStyle(Color.faint).fixedSize(horizontal:false,vertical:true)
