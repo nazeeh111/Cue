@@ -6,7 +6,7 @@ A meeting copilot for Apple silicon Macs. Cue puts a sentence you can say next t
 
 **Early English-language release for macOS 26 and later.** Local answers use evidence rules and wording you approve. Cue can miss unfamiliar phrasing, speaker changes or misheard negatives. Follow the evidence before relying on a suggestion.
 
-![Cue’s meeting view with the local practice call, active inputs, question field and Start meeting button](docs/meeting.png)
+<img src="https://github.com/nazeeh111/Cue/releases/download/v0.2.0/Cue-compact.png" alt="A translucent answer with the changed Monday plan highlighted" width="424">
 
 ## Install from Finder
 
@@ -24,13 +24,13 @@ The sample runs automatically. Jump between **Answer**, **Revision** and **Confl
 | The [same line changes](https://github.com/nazeeh111/Cue/blob/9aa0556322fcfe1cd8f9b8d0e12863445ed3a522/Examples/Rollout.md#L3) | I built the search index. The team plans to ship search on Monday. |
 | Another caller says it already shipped | Can we confirm whether this is live or still planned? |
 
-![The corrected team statement on a separate line, with two current sources and the superseded Friday note](docs/correction.png)
-
 These are invented examples. The built-in sample uses local revisions. The compatibility suite also retrieves the two linked GitHub commits and tests the change against a freshly read Markdown file.
 
 ## Keep talking when they ask for more
 
 Press **⌃⌥⌘R** to open a scrollable reader. Change the text size without switching apps. Cue holds the current question while you read. A correction can still replace an obsolete answer. If sources disagree, read the conflicting statements before asking for clarification.
+
+<img src="https://github.com/nazeeh111/Cue/releases/download/v0.2.0/Cue-reader.png" alt="An approved answer with extra detail on how to test a change" width="532">
 
 Write up to four extra lines under **My profile → Answers → If they ask for more**. For a source-based reply, Cue can show up to three related facts with their supporting passages in the book. The compact view keeps the names of files and revisions out of the way. [Try the reader and review the criteria](docs/reading.md).
 
@@ -57,8 +57,6 @@ To keep reading Cue, share only your slides or a single application window. For 
 **Sharing → One window → Run local check** tests an image and a silent recording. **Several apps → Check Presentation** runs the slide through the Presentation renderer. **Show practice slide** lets you check your meeting app from another device. The compatibility suite checks ScreenCaptureKit and sends the test frames through a separate WebRTC receiver. Zoom, Meet, Teams, full-display recording and external capture devices remain unverified. See [sharing checks and limits](docs/testing.md#screen-sharing).
 
 ## In the moment
-
-<img src="docs/overlay.png" alt="Compact floating correction with its evidence link, pin, pause, hide and dismiss controls" width="424">
 
 Use the menu bar or hold **Control + Option + Command** with one key below. Click **Shortcuts** in the sidebar for the full list. Hover over the suggestion, pin it or open its evidence to hold it while you read. A factual correction can still replace an obsolete answer.
 

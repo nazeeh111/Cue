@@ -181,7 +181,11 @@ jobs:
           cp ".artifacts/latest/$zip" ".artifacts/latest/$zip.sha256" distribution/
           python3 scripts/check-package.py "distribution/$zip"
           echo "::notice::Tested ZIP SHA-256 $(shasum -a 256 "distribution/$zip" | cut -d' ' -f1)"
-      - name: Transfer only the archive and checksum
+          # Signed app self-check views contain only the two fictional examples.
+          # Publish no desktop grabs, receiver recordings or user workspaces.
+          cp .work/ui/correction.png distribution/Cue-compact.png
+          cp .work/ui/long-answer.png distribution/Cue-reader.png
+      - name: Transfer the archive, checksum and two example panels
         if: github.event_name == 'workflow_dispatch' && inputs.stage_release && inputs.published_digest == '' && github.repository == 'nazeeh111/Cue' && github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
@@ -191,6 +195,8 @@ jobs:
           path: |
             distribution/Cue-0.2.0-arm64.zip
             distribution/Cue-0.2.0-arm64.zip.sha256
+            distribution/Cue-compact.png
+            distribution/Cue-reader.png
 
   stage:
     name: Attach tested package to matching draft
@@ -205,7 +211,7 @@ jobs:
         with:
           name: distribution
           path: distribution
-      - name: Verify the target and attach the two files
+      - name: Verify the target and attach the package and examples
         env:
           GH_TOKEN: ${{ github.token }}
         working-directory: distribution
@@ -217,8 +223,8 @@ jobs:
           gh release view v0.2.0 --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets |
             jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha and (.assets|length)==0' ||
             { echo "::error::An empty v0.2.0 draft targeting this exact revision is required."; exit 1; }
-          gh release upload v0.2.0 "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" ||
+          gh release upload v0.2.0 "$zip" "$zip.sha256" Cue-compact.png Cue-reader.png --repo "$GITHUB_REPOSITORY" ||
             { echo "::error::Unable to attach files to draft."; exit 1; }
           gh release view v0.2.0 --repo "$GITHUB_REPOSITORY" --json isDraft,assets |
-            jq -e '.isDraft and (.assets|length)==2'
+            jq -e '.isDraft and (.assets|length)==4'
           echo "::notice::Draft v0.2.0 on $GITHUB_SHA · SHA-256 $digest"

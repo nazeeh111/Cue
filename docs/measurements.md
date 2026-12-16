@@ -1,10 +1,20 @@
 # What the tests establish
 
-These are the 0.1 series trials. See [the new reader and compatibility checks](reading.md) for 0.2.
+See [the reader and compatibility checks](reading.md) for the full 0.2 criteria.
 
 Cue recovered the intended answer on 30-minute and 90-minute synthetic calls with a known remote speaker. With an unidentified call mix it left a disputed release open. The experiment repeats a narrow script. One noisy short-call transcription lost a question. The native language model also repeated an obsolete date. Both failures are detailed below.
 
 All audio came from synthetic voices. The test Mac used Apple silicon and macOS 27.2.1 under unusually high load. The hosted compatibility checks used macOS 26. The trials used no real meetings, personal notes, paid model requests or third-party meeting accounts.
+
+## The 0.2 reader
+
+The first [0.2 compatibility run](https://github.com/nazeeh111/Cue/actions/runs/49833023291) passed 104 tests including the three live loopback checks. It also failed the WebRTC positive control. The synthetic slide and the two ScreenCaptureKit movies passed, but the receiver did not recognize a deliberately visible card. That run cannot establish exclusion. The revised test checks the control before transmission, after decoding and after recording playback.
+
+The local clean checkout at `4929b8a` replayed saved synthetic recognition events through the new decision code. Both clean and noisy tracks produced all 90 source corrections and 90 spoken corrections with a known caller. With mixed callers Cue left all 90 spoken disputes open on each track. The median time to a first grounded line was 921 ms clean and 881 ms noisy using the recorded audio timeline plus the current decision time. This excludes new speech recognition, display rendering and any external service. The same checkout read both public GitHub revisions and passed 32 workspace checks. The command-line Apple Intelligence probe returned unavailable. The locked local session could not start the new live window lab.
+
+## Earlier tests
+
+The rest of this report describes the 0.1 series, including its original screenshots.
 
 ## Follow the correction
 
