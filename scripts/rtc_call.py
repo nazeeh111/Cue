@@ -35,17 +35,19 @@ def scan_frames(images, label, visible=False):
     # also have real header ink. The corner phase marks are outside the crops.
     if not images:
         raise RuntimeError("No frames in "+label)
+    coverage = []
     for index, image in enumerate(images):
         gray = image.convert("L").resize((152, 102))
         center = gray.crop((58, 43, 94, 63)).histogram()
         header = gray.crop((8, 3, 144, 41)).histogram()
         dark = sum(center[:130])/sum(center)
+        coverage.append(dark)
         if visible:
             if dark < 0.20:
-                raise RuntimeError(f"{label} frame {index} lost the positive control")
+                raise RuntimeError(f"{label} frame {index} lost the positive control (dark {dark:.3f})")
         elif dark > 0.09 or sum(header[:205]) < 25:
-            raise RuntimeError(f"{label} frame {index} has an obstruction or empty slide")
-    print(f"::notice::{label} · checked {len(images)} frames",flush=True)
+            raise RuntimeError(f"{label} frame {index} has an obstruction or empty slide (dark {dark:.3f})")
+    print(f"::notice::{label} · checked {len(images)} frames · dark {min(coverage):.3f} to {max(coverage):.3f}",flush=True)
 
 
 def challenge(clean, card):
@@ -89,9 +91,15 @@ class Slide(VideoStreamTrack):
         super().__init__()
         first = Image.open(root/"received.png").convert("RGB")
         other = Image.open(root/"relay"/"received.png").convert("RGB")
+        # A screenshot can be backed by a different number of pixels per
+        # point than a video frame. Place the control in transport coordinates.
+        print(f"::notice::Source dimensions {first.size} and {other.size}",flush=True)
+        first = first.resize((760,512))
+        other = other.resize((760,512))
         visible = first.copy()
         panel = Image.open(root/"positive.png").convert("RGBA").resize((424, 152))
         visible.paste(panel, (168, 180), panel)
+        scan_frames([visible], "Sender with visible answer", True)
         self.stills = [visible, first, other]
         self.movies = [[visible], frames_from_movie(root/"received.mov"), frames_from_movie(root/"relay"/"received.mov")]
         challenge(first, panel)
@@ -160,6 +168,7 @@ async def exercise(directory: Path, fixtures: Path):
         for stage in range(3):
             video.phase = stage
             still = (await collect(3, False))[-1]
+            scan_frames([still], f"Remote still {stage}",stage==0)
             recording = await collect(30, True)
             scan_frames(recording,f"Remote track {stage}",stage==0)
             playback = samples(directory/f"receiver-{stage}.mkv", recording, stage)

@@ -164,6 +164,10 @@ jobs:
             .work/ui/setup.png
             .work/ui/rehearsal.png
             .work/ui/answer.png
+            .work/ui/long-answer.png
+            .work/ui/positive.png
+            .work/ui/on-light.png
+            .work/ui/on-dark.png
             .work/ui/correction.png
             .work/ui/evidence.png
             .work/ui/conflict.png
