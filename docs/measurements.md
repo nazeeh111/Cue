@@ -1,6 +1,6 @@
 # What the tests establish
 
-Cue recovered the intended answer on a 30-minute synthetic call with a known remote speaker. With an unidentified call mix it left a disputed release open. The experiment repeats a narrow script. One noisy short-call transcription lost a question. The native language model also repeated an obsolete date. Both failures are detailed below.
+Cue recovered the intended answer on 30-minute and 90-minute synthetic calls with a known remote speaker. With an unidentified call mix it left a disputed release open. The experiment repeats a narrow script. One noisy short-call transcription lost a question. The native language model also repeated an obsolete date. Both failures are detailed below.
 
 All audio came from synthetic voices. The test Mac used Apple silicon and macOS 27.2.1 under unusually high load. The hosted compatibility checks used macOS 26. The trials used no real meetings, personal notes, paid model requests or third-party meeting accounts.
 
@@ -47,6 +47,14 @@ The [decision replay](../Sources/CueCheck/Continuous.swift) reuses these Apple f
 The first version caught only 25/30 noisy disputes. Some recognitions turned “search” into “searched”. Cue now uses a narrow variation match to **flag a potential conflict**. It keeps the quote unchanged. These are results on the same examples used for that fix. The first overlap pass found 83/90 in noise. A late middle turn overlapped both neighbors, and the arrival-order check stopped at the first match. Ordering turns by speech time recovered all seven with the original 120 ms threshold. Retested on the same exchange, all six delivery orders produce the same markings. Channel identity is supplied by the fixture. Accuracy of speaker diarization within a group call remains unmeasured.
 
 With one known caller, the median time from the labeled end of the first question to the evidence decision was approximately 1.00 second clean and 0.88 seconds with noise. The p95 values in one replay were 1.24 and 1.28 seconds, with 30 answered questions per condition. This combines submitted audio time with measured decision time. It excludes window drawing, reading and reaction. A shorter time after an utterance can reflect a different estimated boundary.
+
+## Ninety minutes of continuous speech input
+
+The release check extended the same synthetic fixture to 5,400 seconds. Two on-device analyzers returned **1,260 final turns** and 11,980 partial updates in 5,400.48 seconds including 0.34 seconds of startup. Final detection lag relative to the estimated end was 0.92 seconds median and 1.00 second p95. The recognizers made zero edits across 4,230 clean words and 45 across 4,230 noisy words (1.06%). The input SHA-256 was `9c47e6a27b195eea3792aefcaadd3325c25a586612904134b834752dc7f5dced`.
+
+The clean-checkout replay found all 540 scripted overlaps. The initial answer, file correction, dispute and independent design answer each passed in all 180 exchanges. Known-speaker retractions were accepted 180 times. All 180 unidentified-speaker retractions kept the conflict open. The superseded Friday claim never returned. The median end-of-question to decision interval was 921 ms clean and 880 ms noisy with a known caller. The respective p95 values were 1,241 ms and 1,281 ms.
+
+The recognizers stayed active across the whole file. The scorer reset context between the repeated exchanges, using the same script, speakers and noise pattern as the shorter experiment. This tests endurance and correction behavior. It cannot establish accuracy on unfamiliar calls, transport costs, speaker identification or physical audio-device changes. To repeat, use [the longer audio procedure](testing.md#longer-audio-and-text) with `--minutes 90 --engine none` and run the native stream and scoring steps.
 
 ## Seven-turn speech comparison
 

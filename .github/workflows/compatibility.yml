@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
+      stage_release:
+        description: "Attach the tested package to an empty v0.1.0 draft targeting this revision"
+        type: boolean
+        default: false
       published_digest:
         description: "Optional SHA-256 of the public v0.1.0 ZIP to launch and test on this exact revision"
         type: string
@@ -163,3 +167,53 @@ jobs:
             .work/ui/evidence.png
             .work/ui/conflict.png
             .work/ui/received.png
+      - name: Keep the tested ZIP for the draft
+        if: github.event_name == 'workflow_dispatch' && inputs.stage_release && inputs.published_digest == '' && github.repository == 'nazeeh111/Cue' && github.ref == 'refs/heads/main'
+        run: |
+          set -euo pipefail
+          zip=Cue-0.1.0-arm64.zip
+          mkdir -p distribution
+          cp ".artifacts/latest/$zip" ".artifacts/latest/$zip.sha256" distribution/
+          python3 scripts/check-package.py "distribution/$zip"
+          echo "::notice::Tested ZIP SHA-256 $(shasum -a 256 "distribution/$zip" | cut -d' ' -f1)"
+      - name: Transfer only the archive and checksum
+        if: github.event_name == 'workflow_dispatch' && inputs.stage_release && inputs.published_digest == '' && github.repository == 'nazeeh111/Cue' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: distribution
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            distribution/Cue-0.1.0-arm64.zip
+            distribution/Cue-0.1.0-arm64.zip.sha256
+
+  stage:
+    name: Attach tested package to matching draft
+    needs: native
+    if: github.event_name == 'workflow_dispatch' && inputs.stage_release && inputs.published_digest == '' && github.repository == 'nazeeh111/Cue' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53
+        with:
+          name: distribution
+          path: distribution
+      - name: Verify the target and attach the two files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: distribution
+        run: |
+          set -euo pipefail
+          zip=Cue-0.1.0-arm64.zip
+          digest=$(sha256sum "$zip" | cut -d' ' -f1)
+          test "$(cat "$zip.sha256")" = "$digest  $zip"
+          gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" --json isDraft,targetCommitish,assets |
+            jq -e --arg sha "$GITHUB_SHA" '.isDraft and .targetCommitish==$sha and (.assets|length)==0' ||
+            { echo "::error::An empty v0.1.0 draft targeting this exact revision is required."; exit 1; }
+          gh release upload v0.1.0 "$zip" "$zip.sha256" --repo "$GITHUB_REPOSITORY" ||
+            { echo "::error::Unable to attach files to draft."; exit 1; }
+          gh release view v0.1.0 --repo "$GITHUB_REPOSITORY" --json isDraft,assets |
+            jq -e '.isDraft and (.assets|length)==2'
+          echo "::notice::Draft v0.1.0 on $GITHUB_SHA · SHA-256 $digest"

@@ -36,6 +36,8 @@ For a release comparison, check out its tag before building. The GitHub check re
 
 The package check reopens the ZIP, validates the digest, file list, executable, usage strings, icon and version, then verifies the extracted signature in a fresh temporary folder. A successful local signature check cannot establish notarization. macOS file providers may add metadata to an expanded app in a synced folder.
 
+Maintainers can stage a package from the **macOS compatibility** workflow on the main branch. Create an empty v0.1.0 release draft targeting the exact commit SHA. Select **stage_release** and leave the digest empty. After all mandatory checks pass, a separate job with no source checkout attaches only the ZIP and checksum to that draft. This job cannot replace assets or publish the draft. Compare the two jobs’ SHA-256 notices with the uploaded asset digest before publication.
+
 For a receiving-side check of the uploaded release, run **macOS compatibility** from the v0.1.0 revision and enter the 64-character SHA-256 from a trusted local build in **published_digest**. The workflow requires the tag to resolve to the checked revision, downloads the actual GitHub assets, compares the expected hash before extraction, and uses the downloaded executable for the focus, capture and video checks. An empty digest tests the runner’s own build.
 
 ### Streaming and account limits
